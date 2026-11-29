@@ -24,7 +24,7 @@ export default async function DeckPage({
   }
 
   const [detail, allDecks, stats, sessionRole] = await Promise.all([
-    getDeckWithCards(id),
+    getDeckWithCards(id, { limit: 24, offset: 0, sort: "due" }),
     listDeckSummaries(),
     getStatsSummary(),
     getServerSessionRole(),
@@ -38,6 +38,9 @@ export default async function DeckPage({
     <DeckDetailView
       initialDeck={detail.deck}
       initialCards={detail.cards}
+      initialTotalMatching={detail.totalMatching}
+      initialNextOffset={detail.nextOffset}
+      initialHasMore={detail.hasMore}
       allDecks={allDecks}
       streakDays={stats.streakDays}
       reviewedToday={stats.reviewedToday}

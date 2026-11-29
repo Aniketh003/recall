@@ -29,9 +29,10 @@ export default async function StudyPage({
 
   return (
     <StudySession
-      key={`${id}:${mode}:${detail.cards.map((c) => c.id).join(",")}`}
+      key={`${id}:${mode}:${detail.cards.map((c) => c.id).join(",")}:${detail.remainingIds.length}`}
       deck={detail.deck}
       initialQueue={detail.cards}
+      initialRemainingIds={detail.remainingIds}
       allCardsCount={detail.deck.totalCards}
       mode={mode}
     />

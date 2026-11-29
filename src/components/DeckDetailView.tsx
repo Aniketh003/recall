@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AiGeneratorDrawer } from "@/components/AiGeneratorDrawer";
 import { AppShell } from "@/components/AppShell";
 import { CardEditModal } from "@/components/CardEditModal";
@@ -45,6 +45,9 @@ import type { DeckSummary, Flashcard } from "@/lib/types";
 interface DeckDetailViewProps {
   initialDeck: DeckSummary;
   initialCards: Flashcard[];
+  initialTotalMatching: number;
+  initialNextOffset: number;
+  initialHasMore: boolean;
   allDecks: DeckSummary[];
   streakDays: number;
   reviewedToday: number;
@@ -56,9 +59,14 @@ interface DeckDetailViewProps {
 type CardFilter = "all" | "due" | "new" | "mastered";
 type CardSort = "due" | "newest" | "oldest";
 
+const PAGE_LIMIT = 24;
+
 export function DeckDetailView({
   initialDeck,
   initialCards,
+  initialTotalMatching,
+  initialNextOffset,
+  initialHasMore,
   allDecks,
   streakDays,
   reviewedToday,
@@ -71,10 +79,18 @@ export function DeckDetailView({
   const [deck, setDeck] = useState<DeckSummary>(initialDeck);
   const [decksList, setDecksList] = useState<DeckSummary[]>(allDecks);
   const [cards, setCards] = useState<Flashcard[]>(initialCards);
+  const [totalMatching, setTotalMatching] = useState(initialTotalMatching);
+  const [nextOffset, setNextOffset] = useState(initialNextOffset);
+  const [hasMore, setHasMore] = useState(initialHasMore);
+
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<CardFilter>("all");
   const [sort, setSort] = useState<CardSort>("due");
+
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingQuery, setLoadingQuery] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [quickAddExpanded, setQuickAddExpanded] = useState(
     initialCards.length === 0
   );
@@ -92,8 +108,10 @@ export function DeckDetailView({
   const [aiOpen, setAiOpen] = useState(false);
   const [mixOpen, setMixOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+
   const exportRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const searchTimerRef = useRef<number | null>(null);
 
   const accent = ACCENT_META[deck.accent];
 
@@ -145,30 +163,152 @@ export function DeckDetailView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const refreshDeck = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const [detailRes, decksRes] = await Promise.all([
-        fetch(`/api/decks/${deck.id}`),
-        fetch("/api/decks"),
-      ]);
-      if (detailRes.ok) {
-        const data = (await detailRes.json()) as {
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current !== null) {
+        window.clearTimeout(searchTimerRef.current);
+      }
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const fetchCardsPage = useCallback(
+    async ({
+      qVal,
+      filterVal,
+      sortVal,
+      offsetVal,
+      append,
+      isRefresh,
+    }: {
+      qVal: string;
+      filterVal: CardFilter;
+      sortVal: CardSort;
+      offsetVal: number;
+      append: boolean;
+      isRefresh?: boolean;
+    }) => {
+      if (!append) {
+        abortRef.current?.abort();
+      }
+      const controller = new AbortController();
+      if (!append) {
+        abortRef.current = controller;
+      }
+
+      if (append) setLoadingMore(true);
+      else if (isRefresh) setRefreshing(true);
+      else setLoadingQuery(true);
+
+      try {
+        const params = new URLSearchParams({
+          offset: String(offsetVal),
+          limit: String(PAGE_LIMIT),
+          sort: sortVal,
+        });
+        if (qVal.trim()) params.set("q", qVal.trim());
+        if (filterVal !== "all") params.set("filter", filterVal);
+
+        const res = await fetch(
+          `/api/decks/${deck.id}?${params.toString()}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) return;
+
+        const data = (await res.json()) as {
           deck: DeckSummary;
           cards: Flashcard[];
+          totalMatching: number;
+          nextOffset: number;
+          hasMore: boolean;
         };
+
         setDeck(data.deck);
-        setCards(data.cards);
-        setNowMs(Date.now());
+        setTotalMatching(data.totalMatching);
+        setNextOffset(data.nextOffset);
+        setHasMore(data.hasMore);
+
+        if (append) {
+          setCards((prev) => {
+            const seen = new Set(prev.map((c) => c.id));
+            const next = [...prev];
+            for (const item of data.cards) {
+              if (!seen.has(item.id)) next.push(item);
+            }
+            return next;
+          });
+        } else {
+          setCards(data.cards);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        toast("Failed to load cards", "error");
+      } finally {
+        if (append) setLoadingMore(false);
+        else if (isRefresh) setRefreshing(false);
+        else setLoadingQuery(false);
       }
-      if (decksRes.ok) {
-        const d = (await decksRes.json()) as { decks: DeckSummary[] };
-        setDecksList(d.decks);
-      }
-    } finally {
-      setRefreshing(false);
+    },
+    [deck.id, toast]
+  );
+
+  const refreshDeck = useCallback(async () => {
+    const [, decksRes] = await Promise.all([
+      fetchCardsPage({
+        qVal: search,
+        filterVal: filter,
+        sortVal: sort,
+        offsetVal: 0,
+        append: false,
+        isRefresh: true,
+      }),
+      fetch("/api/decks"),
+    ]);
+    if (decksRes.ok) {
+      const d = (await decksRes.json()) as { decks: DeckSummary[] };
+      setDecksList(d.decks);
     }
-  }, [deck.id]);
+  }, [fetchCardsPage, filter, search, sort]);
+
+  function handleSearchChange(nextSearch: string) {
+    setSearch(nextSearch);
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current);
+    }
+    searchTimerRef.current = window.setTimeout(() => {
+      void fetchCardsPage({
+        qVal: nextSearch,
+        filterVal: filter,
+        sortVal: sort,
+        offsetVal: 0,
+        append: false,
+      });
+    }, 250);
+  }
+
+  function handleFilterChange(nextFilter: CardFilter) {
+    setFilter(nextFilter);
+    void fetchCardsPage({
+      qVal: search,
+      filterVal: nextFilter,
+      sortVal: sort,
+      offsetVal: 0,
+      append: false,
+    });
+  }
+
+  function handleSortChange(nextSort: CardSort) {
+    setSort(nextSort);
+    void fetchCardsPage({
+      qVal: search,
+      filterVal: filter,
+      sortVal: nextSort,
+      offsetVal: 0,
+      append: false,
+    });
+  }
 
   async function executeDeleteCard() {
     if (!confirmDeleteCard) return;
@@ -191,73 +331,63 @@ export function DeckDetailView({
     }
   }
 
-  function triggerDownload(filename: string, content: string, mime: string) {
+  async function handleExport(format: "json" | "tsv" | "csv") {
     setExportOpen(false);
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast(`Exported ${filename}`, "success");
-  }
-
-  const filterCounts = useMemo(() => {
-    let dueCount = 0;
-    let newCount = 0;
-    let masteredCount = 0;
-    for (const c of cards) {
-      if (c.state === 0 && c.reps === 0) {
-        newCount++;
-        dueCount++;
+    setExporting(true);
+    try {
+      let exportCards: Flashcard[];
+      if (!hasMore && !search.trim() && filter === "all") {
+        exportCards = cards;
       } else {
-        if (new Date(c.due).getTime() <= nowMs) dueCount++;
-        if (c.state === 2 && c.scheduledDays >= 7) masteredCount++;
+        exportCards = [];
+        let cursor = 0;
+        let more = true;
+        while (more) {
+          const res = await fetch(
+            `/api/decks/${deck.id}?offset=${cursor}&limit=40&sort=due`
+          );
+          if (!res.ok) {
+            throw new Error("Failed to fetch cards for export");
+          }
+          const pageData = (await res.json()) as {
+            cards: Flashcard[];
+            nextOffset: number;
+            hasMore: boolean;
+          };
+          exportCards.push(...pageData.cards);
+          more = pageData.hasMore && pageData.nextOffset > cursor;
+          cursor = pageData.nextOffset;
+        }
       }
+
+      const content =
+        format === "json"
+          ? exportCardsToJson(deck.name, deck.description, exportCards)
+          : format === "tsv"
+            ? exportCardsToAnkiTsv(exportCards)
+            : exportCardsToCsv(exportCards);
+      const mime =
+        format === "json"
+          ? "application/json"
+          : format === "tsv"
+            ? "text/tab-separated-values"
+            : "text/csv";
+      const filename = `${safeSlug}.${format}`;
+
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast(`Exported ${exportCards.length} cards to ${filename}`, "success");
+    } catch {
+      toast("Failed to export deck", "error");
+    } finally {
+      setExporting(false);
     }
-    return {
-      all: cards.length,
-      due: dueCount,
-      new: newCount,
-      mastered: masteredCount,
-    };
-  }, [cards, nowMs]);
-
-  const filteredCards = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const filtered = cards.filter((c) => {
-      if (filter === "new" && !(c.state === 0 && c.reps === 0)) return false;
-      if (
-        filter === "due" &&
-        !(
-          (c.state === 0 && c.reps === 0) ||
-          new Date(c.due).getTime() <= nowMs
-        )
-      ) {
-        return false;
-      }
-      if (filter === "mastered" && !(c.state === 2 && c.scheduledDays >= 7)) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        c.front.toLowerCase().includes(q) ||
-        c.back.toLowerCase().includes(q) ||
-        c.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-
-    return [...filtered].sort((a, b) => {
-      if (sort === "newest") {
-        return b.createdAt.localeCompare(a.createdAt);
-      }
-      if (sort === "oldest") {
-        return a.createdAt.localeCompare(b.createdAt);
-      }
-      return a.due.localeCompare(b.due);
-    });
-  }, [cards, search, filter, sort, nowMs]);
+  }
 
   const total = Math.max(1, deck.totalCards);
   const masteredPct = Math.round((deck.masteredCount / total) * 100);
@@ -306,10 +436,10 @@ export function DeckDetailView({
                 <h1 className="font-serif text-3xl tracking-tight text-ink sm:text-4xl">
                   {deck.name}
                 </h1>
-                {refreshing && (
+                {(refreshing || loadingQuery) && (
                   <span className="inline-flex items-center gap-1 font-mono text-[11px] text-accent">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    Syncing
+                    {loadingQuery ? "Searching" : "Syncing"}
                   </span>
                 )}
               </div>
@@ -324,9 +454,9 @@ export function DeckDetailView({
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 font-mono text-[11px] text-ink-secondary tabular-nums">
                 <span>
                   <strong className="font-semibold text-ink">
-                    {cards.length}
+                    {deck.totalCards}
                   </strong>{" "}
-                  {cards.length === 1 ? "card" : "cards"}
+                  {deck.totalCards === 1 ? "card" : "cards"}
                 </span>
                 <span>
                   <strong className="font-semibold text-accent">
@@ -346,7 +476,7 @@ export function DeckDetailView({
                   </strong>{" "}
                   mastered
                 </span>
-                {cards.length > 0 && (
+                {deck.totalCards > 0 && (
                   <span className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-surface-elevated sm:inline-flex">
                     <span
                       className={clsx("h-full", accent.bar)}
@@ -366,7 +496,7 @@ export function DeckDetailView({
                 href={`/decks/${deck.id}/study`}
                 className={clsx(
                   "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-4 text-xs font-medium transition-colors",
-                  cards.length === 0
+                  deck.totalCards === 0
                     ? "pointer-events-none bg-surface-elevated text-ink-tertiary opacity-45"
                     : deck.dueCount > 0
                       ? "bg-accent-strong text-white shadow-xs hover:opacity-92"
@@ -381,7 +511,7 @@ export function DeckDetailView({
                 href={`/decks/${deck.id}/study?mode=cram`}
                 className={clsx(
                   "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-xs font-medium transition-colors",
-                  cards.length === 0
+                  deck.totalCards === 0
                     ? "pointer-events-none border border-border bg-surface text-ink-tertiary opacity-45"
                     : deck.dueCount === 0
                       ? "bg-ink text-bg hover:opacity-90"
@@ -405,48 +535,31 @@ export function DeckDetailView({
                 <Button
                   variant="secondary"
                   size="md"
+                  loading={exporting}
                   leftIcon={<Upload className="h-3.5 w-3.5 text-ink-secondary" />}
                   onClick={() => setExportOpen((v) => !v)}
                 >
-                  Export
+                  {exporting ? "Exporting..." : "Export"}
                 </Button>
                 {exportOpen && (
                   <div className="animate-page-enter absolute right-0 z-20 mt-1.5 w-48 rounded-lg border border-border-strong bg-surface-elevated p-1 shadow-xl">
                     <button
                       type="button"
-                      onClick={() =>
-                        triggerDownload(
-                          `${safeSlug}.json`,
-                          exportCardsToJson(deck.name, deck.description, cards),
-                          "application/json"
-                        )
-                      }
+                      onClick={() => void handleExport("json")}
                       className="block w-full rounded-md px-3 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
                     >
                       JSON (.json)
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        triggerDownload(
-                          `${safeSlug}.tsv`,
-                          exportCardsToAnkiTsv(cards),
-                          "text/tab-separated-values"
-                        )
-                      }
+                      onClick={() => void handleExport("tsv")}
                       className="block w-full rounded-md px-3 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
                     >
                       Anki Plain Text (.tsv)
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        triggerDownload(
-                          `${safeSlug}.csv`,
-                          exportCardsToCsv(cards),
-                          "text/csv"
-                        )
-                      }
+                      onClick={() => void handleExport("csv")}
                       className="block w-full rounded-md px-3 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
                     >
                       Spreadsheet (.csv)
@@ -487,6 +600,7 @@ export function DeckDetailView({
           onExpandedChange={setQuickAddExpanded}
           onCardAdded={(card) => {
             setCards((prev) => [card, ...prev]);
+            setTotalMatching((prev) => prev + 1);
             toast("Card added", "success");
             void refreshDeck();
           }}
@@ -500,7 +614,7 @@ export function DeckDetailView({
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Search front, back, or #tag..."
                 className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-8 text-xs text-ink outline-hidden transition-colors placeholder:text-ink-tertiary focus:border-accent"
               />
@@ -509,20 +623,20 @@ export function DeckDetailView({
             <div className="inline-flex w-fit rounded-lg border border-border bg-surface p-0.5">
               {(
                 [
-                  { id: "all", label: "All", count: filterCounts.all },
-                  { id: "due", label: "Due", count: filterCounts.due },
-                  { id: "new", label: "New", count: filterCounts.new },
+                  { id: "all", label: "All", count: deck.totalCards },
+                  { id: "due", label: "Due", count: deck.dueCount },
+                  { id: "new", label: "New", count: deck.newCount },
                   {
                     id: "mastered",
                     label: "Mastered",
-                    count: filterCounts.mastered,
+                    count: deck.masteredCount,
                   },
                 ] as const
               ).map((pill) => (
                 <button
                   key={pill.id}
                   type="button"
-                  onClick={() => setFilter(pill.id)}
+                  onClick={() => handleFilterChange(pill.id)}
                   className={clsx(
                     "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                     filter === pill.id
@@ -539,10 +653,15 @@ export function DeckDetailView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
+            {totalMatching > 0 && (
+              <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
+                Showing {cards.length} of {totalMatching}
+              </span>
+            )}
             <Select
               value={sort}
-              onChange={(e) => setSort(e.target.value as CardSort)}
+              onChange={(e) => handleSortChange(e.target.value as CardSort)}
               className="h-9"
               aria-label="Sort cards"
             >
@@ -554,8 +673,8 @@ export function DeckDetailView({
         </div>
 
         {/* Card List */}
-        {filteredCards.length === 0 ? (
-          cards.length === 0 ? (
+        {cards.length === 0 ? (
+          deck.totalCards === 0 ? (
             <EmptyState
               icon={<BookOpen className="h-5 w-5" />}
               title="This deck has no cards yet"
@@ -599,6 +718,13 @@ export function DeckDetailView({
                   onClick={() => {
                     setSearch("");
                     setFilter("all");
+                    void fetchCardsPage({
+                      qVal: "",
+                      filterVal: "all",
+                      sortVal: sort,
+                      offsetVal: 0,
+                      append: false,
+                    });
                   }}
                 >
                   Clear filters
@@ -607,74 +733,99 @@ export function DeckDetailView({
             />
           )
         ) : (
-          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
-            {filteredCards.map((card) => {
-              const badge = getCardStateLabel(card);
-              const badgeVariant =
-                badge.tone === "new"
-                  ? "info"
-                  : badge.tone === "due"
-                    ? "accent"
-                    : badge.tone === "mastered"
-                      ? "success"
-                      : "warning";
+          <div className="space-y-4">
+            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+              {cards.map((card) => {
+                const badge = getCardStateLabel(card);
+                const badgeVariant =
+                  badge.tone === "new"
+                    ? "info"
+                    : badge.tone === "due"
+                      ? "accent"
+                      : badge.tone === "mastered"
+                        ? "success"
+                        : "warning";
 
-              return (
-                <div
-                  key={card.id}
-                  className="group grid grid-cols-1 gap-4 p-4 transition-colors hover:bg-surface-elevated/35 md:grid-cols-[1fr_1fr_auto]"
-                >
-                  <div className="min-w-0">
-                    <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
-                      Front
-                    </span>
-                    <CardRenderer content={card.front} side="front" compact />
-                  </div>
+                return (
+                  <div
+                    key={card.id}
+                    className="group grid grid-cols-1 gap-4 p-4 transition-colors hover:bg-surface-elevated/35 md:grid-cols-[1fr_1fr_auto]"
+                  >
+                    <div className="min-w-0">
+                      <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
+                        Front
+                      </span>
+                      <CardRenderer content={card.front} side="front" compact />
+                    </div>
 
-                  <div className="min-w-0 border-t border-border pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
-                    <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
-                      Back
-                    </span>
-                    <CardRenderer content={card.back} side="back" compact />
-                  </div>
+                    <div className="min-w-0 border-t border-border pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
+                      <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
+                        Back
+                      </span>
+                      <CardRenderer content={card.back} side="back" compact />
+                    </div>
 
-                  <div className="flex items-center justify-between gap-3 md:flex-col md:items-end">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant={badgeVariant}>{badge.label}</Badge>
-                      {card.tags.slice(0, 2).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-ink-secondary"
+                    <div className="flex items-center justify-between gap-3 md:flex-col md:items-end">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={badgeVariant}>{badge.label}</Badge>
+                        {card.tags.slice(0, 2).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-ink-secondary"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingCard(card)}
+                          className="rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink"
+                          aria-label="Edit card"
+                          title="Edit card"
                         >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setEditingCard(card)}
-                        className="rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink"
-                        aria-label="Edit card"
-                        title="Edit card"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteCard(card)}
-                        className="rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 dark:hover:text-rose-400"
-                        aria-label="Delete card"
-                        title="Delete card"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCard(card)}
+                          className="rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 dark:hover:text-rose-400"
+                          aria-label="Delete card"
+                          title="Delete card"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+
+            {hasMore && (
+              <div className="flex items-center justify-center pt-1">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  loading={loadingMore}
+                  onClick={() =>
+                    void fetchCardsPage({
+                      qVal: search,
+                      filterVal: filter,
+                      sortVal: sort,
+                      offsetVal: nextOffset,
+                      append: true,
+                    })
+                  }
+                >
+                  {loadingMore
+                    ? "Loading more cards..."
+                    : `Load more cards (${Math.max(0, totalMatching - cards.length)} remaining)`}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </main>

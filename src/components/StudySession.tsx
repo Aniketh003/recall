@@ -47,6 +47,7 @@ interface StudySessionProps {
   deck?: DeckSummary;
   decks?: DeckSummary[];
   initialQueue: Flashcard[];
+  initialRemainingIds?: string[];
   allCardsCount: number;
   mode: "study" | "cram";
   backHref?: string;
@@ -76,6 +77,7 @@ export function StudySession({
   deck,
   decks,
   initialQueue,
+  initialRemainingIds = [],
   allCardsCount,
   mode,
   backHref: backHrefProp,
@@ -117,6 +119,9 @@ export function StudySession({
   }, [activeDecks]);
 
   const [queue, setQueue] = useState<Flashcard[]>(initialQueue);
+  const [remainingIds, setRemainingIds] =
+    useState<string[]>(initialRemainingIds);
+  const [loadingMoreBatch, setLoadingMoreBatch] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
   const [passedCount, setPassedCount] = useState(0);
@@ -128,12 +133,67 @@ export function StudySession({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [shuffledBadge, setShuffledBadge] = useState(isShuffled);
   const cardShownAtRef = useRef<number>(0);
+  const remainingIdsRef = useRef<string[]>(initialRemainingIds);
+  const fetchingBatchRef = useRef(false);
+
+  const loadNextBatch = useCallback(async (idsSource?: string[]) => {
+    const source = idsSource ?? remainingIdsRef.current;
+    if (fetchingBatchRef.current || source.length === 0) return;
+
+    fetchingBatchRef.current = true;
+    setLoadingMoreBatch(true);
+    const batchIds = source.slice(0, 25);
+    const tailIds = source.slice(25);
+
+    try {
+      const res = await fetch("/api/study/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardIds: batchIds }),
+      });
+      if (!res.ok) {
+        setSyncError("Could not load next cards batch.");
+        return;
+      }
+      const data = (await res.json()) as {
+        cards: Flashcard[];
+        overflowIds?: string[];
+      };
+
+      const nextRemaining = [...(data.overflowIds ?? []), ...tailIds];
+      remainingIdsRef.current = nextRemaining;
+      setRemainingIds(nextRemaining);
+
+      if (data.cards.length > 0) {
+        setQueue((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          const merged = [...prev];
+          for (const item of data.cards) {
+            if (!seen.has(item.id)) merged.push(item);
+          }
+          return merged;
+        });
+      }
+      setSyncError(null);
+    } catch {
+      setSyncError("Offline or network error while loading next cards.");
+    } finally {
+      fetchingBatchRef.current = false;
+      setLoadingMoreBatch(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (cardShownAtRef.current === 0) {
       cardShownAtRef.current = Date.now();
     }
-  }, []);
+    if (initialQueue.length <= 8 && initialRemainingIds.length > 0) {
+      const timer = window.setTimeout(() => {
+        void loadNextBatch();
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [initialQueue.length, initialRemainingIds.length, loadNextBatch]);
 
   const currentCard = queue[0] ?? null;
 
@@ -147,7 +207,8 @@ export function StudySession({
     return getCardStateLabel(currentCard).label;
   }, [currentCard]);
 
-  const totalSessionEstimate = reviewedCount + queue.length;
+  const totalRemainingCount = queue.length + remainingIds.length;
+  const totalSessionEstimate = reviewedCount + totalRemainingCount;
   const progressPct =
     totalSessionEstimate > 0
       ? Math.min(100, Math.round((reviewedCount / totalSessionEstimate) * 100))
@@ -183,6 +244,9 @@ export function StudySession({
 
   const handleShuffleRemaining = useCallback(() => {
     setQueue((prev) => shuffleArray(prev));
+    const shuffledTail = shuffleArray(remainingIdsRef.current);
+    remainingIdsRef.current = shuffledTail;
+    setRemainingIds(shuffledTail);
     setFlipped(false);
     setShuffledBadge(true);
     cardShownAtRef.current = Date.now();
@@ -190,6 +254,9 @@ export function StudySession({
 
   const handleRestartShuffled = useCallback(() => {
     const now = Date.now();
+    const shuffledTail = shuffleArray(initialRemainingIds);
+    remainingIdsRef.current = shuffledTail;
+    setRemainingIds(shuffledTail);
     setQueue(shuffleArray(initialQueue));
     setFlipped(false);
     setReviewedCount(0);
@@ -198,7 +265,7 @@ export function StudySession({
     setSessionStartMs(now);
     setShuffledBadge(true);
     cardShownAtRef.current = now;
-  }, [initialQueue]);
+  }, [initialQueue, initialRemainingIds]);
 
   const handleRate = useCallback(
     (rating: ReviewRating) => {
@@ -213,11 +280,15 @@ export function StudySession({
         setPassedCount((c) => c + 1);
       }
 
-      const willFinish = queue.length === 1 && rating !== 1;
+      const willFinish =
+        queue.length === 1 &&
+        rating !== 1 &&
+        remainingIdsRef.current.length === 0;
       if (willFinish) {
         setElapsedSec(Math.max(1, Math.round((now - sessionStartMs) / 1000)));
       }
 
+      const nextLen = rating === 1 ? queue.length : queue.length - 1;
       setQueue((prev) => {
         const [head, ...rest] = prev;
         if (!head) return [];
@@ -233,11 +304,23 @@ export function StudySession({
       setFlipped(false);
       cardShownAtRef.current = now;
 
+      if (nextLen <= 8 && remainingIdsRef.current.length > 0) {
+        void loadNextBatch();
+      }
+
       if (mode === "study") {
         void syncReview(currentCard.id, rating, durationMs);
       }
     },
-    [currentCard, flipped, mode, queue.length, sessionStartMs, syncReview]
+    [
+      currentCard,
+      flipped,
+      loadNextBatch,
+      mode,
+      queue.length,
+      sessionStartMs,
+      syncReview,
+    ]
   );
 
   const handleCramNext = useCallback(() => {
@@ -245,13 +328,18 @@ export function StudySession({
     const now = Date.now();
     setReviewedCount((c) => c + 1);
     setPassedCount((c) => c + 1);
-    if (queue.length === 1) {
+    if (queue.length === 1 && remainingIdsRef.current.length === 0) {
       setElapsedSec(Math.max(1, Math.round((now - sessionStartMs) / 1000)));
     }
+    const nextLen = queue.length - 1;
     setQueue((prev) => prev.slice(1));
     setFlipped(false);
     cardShownAtRef.current = now;
-  }, [currentCard, queue.length, sessionStartMs]);
+
+    if (nextLen <= 8 && remainingIdsRef.current.length > 0) {
+      void loadNextBatch();
+    }
+  }, [currentCard, loadNextBatch, queue.length, sessionStartMs]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -387,7 +475,7 @@ export function StudySession({
               {reviewedCount + 1} / {totalSessionEstimate}
               <span className="hidden text-ink-tertiary sm:inline">
                 {" "}
-                · {queue.length} left
+                · {totalRemainingCount} left
               </span>
             </span>
           )}
@@ -408,7 +496,7 @@ export function StudySession({
             </Tooltip>
           )}
 
-          {currentCard && queue.length > 1 && (
+          {currentCard && totalRemainingCount > 1 && (
             <Tooltip content="Shuffle remaining cards" shortcut="S">
               <button
                 type="button"
@@ -491,6 +579,17 @@ export function StudySession({
               sourceDeck={isMultiDeck ? deckMap[currentCard.deckId] : undefined}
               onFlip={() => setFlipped((v) => !v)}
             />
+          </div>
+        ) : remainingIds.length > 0 || loadingMoreBatch ? (
+          <div className="card-surface-highlight flex w-full max-w-md flex-col items-center justify-center rounded-2xl border border-border bg-surface p-8 text-center">
+            <Loader2 className="mb-3 h-7 w-7 animate-spin text-accent" />
+            <h2 className="font-serif text-2xl tracking-tight text-ink">
+              Loading next cards...
+            </h2>
+            <p className="mt-1.5 text-xs text-ink-secondary">
+              {remainingIds.length} card{remainingIds.length === 1 ? "" : "s"}{" "}
+              remaining in this session.
+            </p>
           </div>
         ) : (
           <div className="card-surface-highlight w-full max-w-lg rounded-2xl border border-border bg-surface p-7 text-center sm:p-10">

@@ -28,11 +28,41 @@ export async function GET(
     const url = new URL(request.url);
     const q = url.searchParams.get("q") ?? undefined;
     const filter = url.searchParams.get("filter") ?? undefined;
+    const sortParam = url.searchParams.get("sort");
+    const sort =
+      sortParam === "newest" || sortParam === "oldest" ? sortParam : "due";
     const modeParam = url.searchParams.get("mode");
     const mode =
       modeParam === "study" || modeParam === "cram" ? modeParam : undefined;
+    const rawOffset = url.searchParams.get("offset");
+    const rawPage = url.searchParams.get("page");
+    const rawLimit = url.searchParams.get("limit");
 
-    const result = await getDeckWithCards(id, { q, filter, mode });
+    const parsedOffset =
+      rawOffset !== null ? Number.parseInt(rawOffset, 10) : undefined;
+    const parsedPage =
+      rawPage !== null ? Number.parseInt(rawPage, 10) : undefined;
+    const parsedLimit =
+      rawLimit !== null ? Number.parseInt(rawLimit, 10) : undefined;
+
+    const result = await getDeckWithCards(id, {
+      q,
+      filter,
+      sort,
+      mode,
+      offset:
+        parsedOffset !== undefined && Number.isFinite(parsedOffset)
+          ? Math.max(0, parsedOffset)
+          : undefined,
+      page:
+        parsedPage !== undefined && Number.isFinite(parsedPage)
+          ? Math.max(1, parsedPage)
+          : undefined,
+      limit:
+        parsedLimit !== undefined && Number.isFinite(parsedLimit)
+          ? Math.min(50, Math.max(1, parsedLimit))
+          : undefined,
+    });
     if (!result) {
       return NextResponse.json({ error: "Deck not found" }, { status: 404 });
     }

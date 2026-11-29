@@ -1,3 +1,4 @@
+import type { Filter, Sort } from "mongodb";
 import { getCollections } from "@/lib/db";
 import type { CardDoc, DeckDoc } from "@/lib/db/schema";
 import { normalizeAccent, serializeCard } from "@/lib/serializers";
@@ -7,6 +8,24 @@ import type { DeckSummary, Flashcard, StatsSummary } from "@/lib/types";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const DEFAULT_MAX_HYDRATED_BYTES = 2_000_000;
+const STUDY_INITIAL_HYDRATE_LIMIT = 30;
+
+const CARD_SUMMARY_PROJECTION = {
+  _id: 1,
+  deckId: 1,
+  state: 1,
+  reps: 1,
+  scheduledDays: 1,
+  due: 1,
+  createdAt: 1,
+} as const;
+
+type CardMeta = Pick<
+  CardDoc,
+  "_id" | "deckId" | "state" | "reps" | "scheduledDays" | "due" | "createdAt"
+>;
+
 function startOfTodayUtc(): Date {
   const now = new Date();
   return new Date(
@@ -14,9 +33,13 @@ function startOfTodayUtc(): Date {
   );
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function summarizeDeck(
   deck: DeckDoc,
-  deckCards: CardDoc[],
+  deckCards: CardMeta[],
   nowMs: number,
   reviewedNewToday = 0
 ): DeckSummary {
@@ -60,13 +83,61 @@ function summarizeDeck(
   };
 }
 
+async function hydrateCardsWithByteBudget(
+  cardIds: string[],
+  maxBytes = DEFAULT_MAX_HYDRATED_BYTES
+): Promise<{ cards: Flashcard[]; overflowIds: string[] }> {
+  if (cardIds.length === 0) {
+    return { cards: [], overflowIds: [] };
+  }
+
+  const { cards } = await getCollections();
+  const docs = await cards.find({ _id: { $in: cardIds } }).toArray();
+  const byId = new Map<string, CardDoc>(docs.map((d) => [d._id, d]));
+
+  const hydrated: Flashcard[] = [];
+  const overflowIds: string[] = [];
+  let runningBytes = 0;
+
+  for (let i = 0; i < cardIds.length; i++) {
+    const id = cardIds[i];
+    const doc = byId.get(id);
+    if (!doc) continue;
+
+    const estBytes = doc.front.length + doc.back.length;
+    if (hydrated.length > 0 && runningBytes + estBytes > maxBytes) {
+      for (let j = i; j < cardIds.length; j++) {
+        if (byId.has(cardIds[j])) {
+          overflowIds.push(cardIds[j]);
+        }
+      }
+      break;
+    }
+
+    hydrated.push(serializeCard(doc));
+    runningBytes += estBytes;
+  }
+
+  return { cards: hydrated, overflowIds };
+}
+
+export async function getCardsByIds(
+  cardIds: string[],
+  maxBytes = DEFAULT_MAX_HYDRATED_BYTES
+): Promise<{ cards: Flashcard[]; overflowIds: string[] }> {
+  const validIds = Array.from(
+    new Set(cardIds.map((id) => id.trim()).filter((id) => UUID_REGEX.test(id)))
+  );
+  return hydrateCardsWithByteBudget(validIds, maxBytes);
+}
+
 export async function listDeckSummaries(): Promise<DeckSummary[]> {
   const { decks, cards, reviewLogs } = await getCollections();
   const todayUtc = startOfTodayUtc();
 
-  const [allDecks, allCards, todayDistinctReviewed] = await Promise.all([
+  const [allDecks, allCardMeta, todayDistinctReviewed] = await Promise.all([
     decks.find({}).sort({ updatedAt: -1 }).toArray(),
-    cards.find({}).toArray(),
+    cards.find({}, { projection: CARD_SUMMARY_PROJECTION }).toArray(),
     reviewLogs
       .aggregate<{ _id: string; cnt: number }>([
         { $match: { reviewedAt: { $gte: todayUtc } } },
@@ -82,8 +153,8 @@ export async function listDeckSummaries(): Promise<DeckSummary[]> {
     reviewedMap.set(row._id, row.cnt);
   }
 
-  const cardsByDeck = new Map<string, CardDoc[]>();
-  for (const card of allCards) {
+  const cardsByDeck = new Map<string, CardMeta[]>();
+  for (const card of allCardMeta) {
     const list = cardsByDeck.get(card.deckId);
     if (list) list.push(card);
     else cardsByDeck.set(card.deckId, [card]);
@@ -99,58 +170,158 @@ export async function listDeckSummaries(): Promise<DeckSummary[]> {
   );
 }
 
+export interface DeckWithCardsResult {
+  deck: DeckSummary;
+  cards: Flashcard[];
+  remainingIds: string[];
+  totalMatching: number;
+  nextOffset: number;
+  hasMore: boolean;
+}
+
 export async function getDeckWithCards(
   deckId: string,
-  options?: { q?: string; filter?: string; mode?: "study" | "cram" }
-): Promise<{ deck: DeckSummary; cards: Flashcard[] } | null> {
-  const { decks, cards } = await getCollections();
+  options?: {
+    q?: string;
+    filter?: string;
+    sort?: "due" | "newest" | "oldest";
+    mode?: "study" | "cram";
+    offset?: number;
+    page?: number;
+    limit?: number;
+  }
+): Promise<DeckWithCardsResult | null> {
+  const { decks, cards, reviewLogs } = await getCollections();
   const deckDoc = await decks.findOne({ _id: deckId });
   if (!deckDoc) return null;
 
-  const deckCards = await cards
-    .find({ deckId })
-    .sort({ due: 1, createdAt: -1 })
-    .toArray();
+  const todayUtc = startOfTodayUtc();
+  const nowDate = new Date();
+  const nowMs = nowDate.getTime();
 
-  const nowMs = Date.now();
-  const deck = summarizeDeck(deckDoc, deckCards, nowMs);
+  const [allMeta, todayReviewedRows] = await Promise.all([
+    cards
+      .find({ deckId }, { projection: CARD_SUMMARY_PROJECTION })
+      .sort({ due: 1, createdAt: -1 })
+      .toArray(),
+    reviewLogs
+      .aggregate<{ cnt: number }>([
+        { $match: { deckId, reviewedAt: { $gte: todayUtc } } },
+        { $group: { _id: "$cardId" } },
+        { $count: "cnt" },
+      ])
+      .toArray(),
+  ]);
 
-  let serialized = deckCards.map(serializeCard);
+  const reviewedTodayCount = todayReviewedRows[0]?.cnt ?? 0;
+  const deck = summarizeDeck(deckDoc, allMeta, nowMs, reviewedTodayCount);
 
-  if (options?.mode === "study") {
-    const dueReview = serialized.filter(
-      (c) => !(c.state === 0 && c.reps === 0) && new Date(c.due).getTime() <= nowMs
+  if (options?.mode === "study" || options?.mode === "cram") {
+    let targetIds: string[];
+    if (options.mode === "study") {
+      const dueReviewIds = allMeta
+        .filter(
+          (c) =>
+            !(c.state === 0 && c.reps === 0) && c.due.getTime() <= nowMs
+        )
+        .map((c) => c._id);
+      const remainingAllowance = Math.max(
+        0,
+        deckDoc.dailyNewLimit - reviewedTodayCount
+      );
+      const newIds = allMeta
+        .filter((c) => c.state === 0 && c.reps === 0)
+        .slice(0, remainingAllowance)
+        .map((c) => c._id);
+      targetIds = [...dueReviewIds, ...newIds];
+    } else {
+      targetIds = allMeta.map((c) => c._id);
+    }
+
+    const headIds = targetIds.slice(0, STUDY_INITIAL_HYDRATE_LIMIT);
+    const tailIds = targetIds.slice(STUDY_INITIAL_HYDRATE_LIMIT);
+    const { cards: hydrated, overflowIds } = await hydrateCardsWithByteBudget(
+      headIds,
+      DEFAULT_MAX_HYDRATED_BYTES
     );
-    const newCards = serialized
-      .filter((c) => c.state === 0 && c.reps === 0)
-      .slice(0, deckDoc.dailyNewLimit);
-    serialized = [...dueReview, ...newCards];
-  } else if (options?.mode === "cram") {
-    serialized = [...serialized];
+    const remainingIds = [...overflowIds, ...tailIds];
+
+    return {
+      deck,
+      cards: hydrated,
+      remainingIds,
+      totalMatching: targetIds.length,
+      nextOffset: hydrated.length,
+      hasMore: remainingIds.length > 0,
+    };
   }
 
-  const query = options?.q?.trim().toLowerCase();
-  if (query) {
-    serialized = serialized.filter(
-      (c) =>
-        c.front.toLowerCase().includes(query) ||
-        c.back.toLowerCase().includes(query) ||
-        c.tags.some((t) => t.toLowerCase().includes(query))
-    );
-  }
+  // Browse / search / pagination mode
+  const limit = Math.min(50, Math.max(1, options?.limit ?? 24));
+  const offset =
+    options?.offset !== undefined && options.offset >= 0
+      ? options.offset
+      : options?.page && options.page > 1
+        ? (options.page - 1) * limit
+        : 0;
+
+  const conditions: Filter<CardDoc>[] = [{ deckId }];
 
   const filter = options?.filter;
   if (filter === "new") {
-    serialized = serialized.filter((c) => c.state === 0 && c.reps === 0);
+    conditions.push({ state: 0, reps: 0 });
   } else if (filter === "due") {
-    serialized = serialized.filter(
-      (c) => (c.state === 0 && c.reps === 0) || new Date(c.due).getTime() <= nowMs
-    );
+    conditions.push({
+      $or: [{ state: 0, reps: 0 }, { due: { $lte: nowDate } }],
+    });
   } else if (filter === "mastered") {
-    serialized = serialized.filter((c) => c.state === 2 && c.scheduledDays >= 7);
+    conditions.push({ state: 2, scheduledDays: { $gte: 7 } });
   }
 
-  return { deck, cards: serialized };
+  const query = options?.q?.trim();
+  if (query) {
+    const rx = new RegExp(escapeRegex(query), "i");
+    conditions.push({
+      $or: [{ front: rx }, { back: rx }, { tags: rx }],
+    });
+  }
+
+  const mongoFilter: Filter<CardDoc> =
+    conditions.length === 1 ? conditions[0] : { $and: conditions };
+
+  const mongoSort: Sort =
+    options?.sort === "newest"
+      ? { createdAt: -1 }
+      : options?.sort === "oldest"
+        ? { createdAt: 1 }
+        : { due: 1, createdAt: -1 };
+
+  const [totalMatching, pageIdDocs] = await Promise.all([
+    cards.countDocuments(mongoFilter),
+    cards
+      .find(mongoFilter, { projection: { _id: 1 } })
+      .sort(mongoSort)
+      .skip(offset)
+      .limit(limit)
+      .toArray(),
+  ]);
+
+  const pageIds = pageIdDocs.map((d) => d._id);
+  const { cards: hydrated } = await hydrateCardsWithByteBudget(
+    pageIds,
+    DEFAULT_MAX_HYDRATED_BYTES
+  );
+
+  const nextOffset = offset + hydrated.length;
+
+  return {
+    deck,
+    cards: hydrated,
+    remainingIds: [],
+    totalMatching,
+    nextOffset,
+    hasMore: nextOffset < totalMatching,
+  };
 }
 
 export async function getStatsSummary(): Promise<StatsSummary> {
@@ -225,7 +396,10 @@ export async function getStatsSummary(): Promise<StatsSummary> {
 
 export async function cardExistsInDeck(deckId: string, cardId: string) {
   const { cards } = await getCollections();
-  return cards.findOne({ _id: cardId, deckId });
+  return cards.findOne(
+    { _id: cardId, deckId },
+    { projection: CARD_SUMMARY_PROJECTION }
+  );
 }
 
 export async function getMultiDeckStudyQueue(
@@ -234,6 +408,7 @@ export async function getMultiDeckStudyQueue(
 ): Promise<{
   decks: DeckSummary[];
   cards: Flashcard[];
+  remainingIds: string[];
   totalAvailable: number;
 } | null> {
   const validIds = Array.from(
@@ -241,60 +416,95 @@ export async function getMultiDeckStudyQueue(
   );
   if (validIds.length === 0) return null;
 
-  const { decks, cards } = await getCollections();
-  const [selectedDecks, allCards] = await Promise.all([
+  const { decks, cards, reviewLogs } = await getCollections();
+  const todayUtc = startOfTodayUtc();
+
+  const [selectedDecks, allMeta, todayDistinctReviewed] = await Promise.all([
     decks
       .find({ _id: { $in: validIds } })
       .sort({ updatedAt: -1 })
       .toArray(),
     cards
-      .find({ deckId: { $in: validIds } })
+      .find({ deckId: { $in: validIds } }, { projection: CARD_SUMMARY_PROJECTION })
       .sort({ due: 1, createdAt: -1 })
+      .toArray(),
+    reviewLogs
+      .aggregate<{ _id: string; cnt: number }>([
+        {
+          $match: {
+            deckId: { $in: validIds },
+            reviewedAt: { $gte: todayUtc },
+          },
+        },
+        { $group: { _id: { deckId: "$deckId", cardId: "$cardId" } } },
+        { $group: { _id: "$_id.deckId", cnt: { $sum: 1 } } },
+      ])
       .toArray(),
   ]);
 
   if (selectedDecks.length === 0) return null;
 
   const nowMs = Date.now();
-  const cardsByDeck = new Map<string, CardDoc[]>();
-  for (const card of allCards) {
+  const reviewedMap = new Map<string, number>();
+  for (const row of todayDistinctReviewed) {
+    reviewedMap.set(row._id, row.cnt);
+  }
+
+  const cardsByDeck = new Map<string, CardMeta[]>();
+  for (const card of allMeta) {
     const list = cardsByDeck.get(card.deckId);
     if (list) list.push(card);
     else cardsByDeck.set(card.deckId, [card]);
   }
 
   const summaries: DeckSummary[] = [];
-  let combinedQueue: Flashcard[] = [];
+  let targetIds: string[] = [];
 
   for (const deck of selectedDecks) {
-    const deckCards = cardsByDeck.get(deck._id) ?? [];
-    summaries.push(summarizeDeck(deck, deckCards, nowMs));
+    const deckMeta = cardsByDeck.get(deck._id) ?? [];
+    const reviewedToday = reviewedMap.get(deck._id) ?? 0;
+    summaries.push(summarizeDeck(deck, deckMeta, nowMs, reviewedToday));
 
-    const serialized = deckCards.map(serializeCard);
     if (options.mode === "cram") {
-      combinedQueue.push(...serialized);
+      targetIds.push(...deckMeta.map((c) => c._id));
     } else {
-      const dueReview = serialized.filter(
-        (c) => !(c.state === 0 && c.reps === 0) && new Date(c.due).getTime() <= nowMs
+      const dueReviewIds = deckMeta
+        .filter(
+          (c) =>
+            !(c.state === 0 && c.reps === 0) && c.due.getTime() <= nowMs
+        )
+        .map((c) => c._id);
+      const remainingAllowance = Math.max(
+        0,
+        deck.dailyNewLimit - reviewedToday
       );
-      const newCards = serialized
+      const newIds = deckMeta
         .filter((c) => c.state === 0 && c.reps === 0)
-        .slice(0, deck.dailyNewLimit);
-      combinedQueue.push(...dueReview, ...newCards);
+        .slice(0, remainingAllowance)
+        .map((c) => c._id);
+      targetIds.push(...dueReviewIds, ...newIds);
     }
   }
 
-  const totalAvailable = combinedQueue.length;
   if (options.shuffle) {
-    combinedQueue = shuffleArray(combinedQueue);
+    targetIds = shuffleArray(targetIds);
   }
   if (options.limit && options.limit > 0) {
-    combinedQueue = combinedQueue.slice(0, options.limit);
+    targetIds = targetIds.slice(0, options.limit);
   }
+
+  const headIds = targetIds.slice(0, STUDY_INITIAL_HYDRATE_LIMIT);
+  const tailIds = targetIds.slice(STUDY_INITIAL_HYDRATE_LIMIT);
+  const { cards: hydrated, overflowIds } = await hydrateCardsWithByteBudget(
+    headIds,
+    DEFAULT_MAX_HYDRATED_BYTES
+  );
+  const remainingIds = [...overflowIds, ...tailIds];
 
   return {
     decks: summaries,
-    cards: combinedQueue,
-    totalAvailable,
+    cards: hydrated,
+    remainingIds,
+    totalAvailable: targetIds.length,
   };
 }
