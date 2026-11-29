@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
+import { clsx } from "clsx";
 import { X, ZoomIn } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -8,7 +9,6 @@ import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { clsx } from "clsx";
 
 export type CardTextSize = "sm" | "md" | "lg";
 
@@ -20,7 +20,8 @@ interface CardRendererProps {
   size?: CardTextSize;
 }
 
-const DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i;
+const DATA_IMAGE_RE =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i;
 
 function safeUrlTransform(url: string): string {
   const trimmed = url.trim();
@@ -37,7 +38,6 @@ function safeUrlTransform(url: string): string {
 }
 
 function preprocessCloze(raw: string, side?: "front" | "back"): string {
-  // Split out fenced code blocks and inline code so we never alter code syntax like {{prop}}
   const segments = raw.split(/(```[\s\S]*?```|`[^`]*`)/g);
   return segments
     .map((segment, index) => {
@@ -131,18 +131,18 @@ export function CardRenderer({
                       setZoomedSrc(imgSrc);
                       setZoomedAlt(alt || "Card diagram");
                     }}
-                    className="relative overflow-hidden rounded-xl border border-border bg-bg transition-colors hover:border-accent"
-                    title="Zoom diagram"
+                    className="relative overflow-hidden rounded-xl border border-border bg-bg p-1 transition-colors hover:border-accent"
+                    title="Inspect diagram"
                   >
                     <img
                       src={imgSrc}
                       alt={alt || "Flashcard diagram"}
                       className={clsx(
-                        "w-auto max-w-full object-contain",
+                        "w-auto max-w-full rounded-lg object-contain",
                         compact ? "max-h-36" : "max-h-56 sm:max-h-72"
                       )}
                     />
-                    <span className="pointer-events-none absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-white opacity-80 transition-opacity group-hover/img:opacity-100">
+                    <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white opacity-80 backdrop-blur-xs transition-opacity group-hover/img:opacity-100">
                       <ZoomIn className="h-3 w-3" />
                       Zoom
                     </span>
@@ -163,6 +163,9 @@ export function CardRenderer({
             e.stopPropagation();
             setZoomedSrc(null);
           }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Zoomed diagram"
         >
           <button
             type="button"
@@ -180,7 +183,7 @@ export function CardRenderer({
             src={zoomedSrc}
             alt={zoomedAlt}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[88dvh] max-w-[94vw] rounded-2xl border border-white/15 bg-surface object-contain shadow-2xl"
+            className="max-h-[88dvh] max-w-[94vw] rounded-xl border border-white/15 bg-surface object-contain shadow-2xl"
           />
         </div>
       )}

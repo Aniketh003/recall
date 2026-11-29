@@ -1,8 +1,12 @@
 "use client";
 
-import { Eye, EyeOff, ImagePlus, Loader2, RotateCcw, X } from "lucide-react";
+import { Eye, EyeOff, ImagePlus, Loader2, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { CardRenderer } from "@/components/CardRenderer";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input, Textarea } from "@/components/ui/Input";
 import { compressImageToDataUrl } from "@/lib/image-compress";
 import type { Flashcard } from "@/lib/types";
 
@@ -38,6 +42,7 @@ function CardEditModalInner({
   const [tagsText, setTagsText] = useState(card.tags.join(", "));
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [uploadingSide, setUploadingSide] = useState<"front" | "back" | null>(
     null
   );
@@ -106,6 +111,7 @@ function CardEditModalInner({
         setError(data.error ?? "Failed to update card.");
         return;
       }
+      setConfirmResetOpen(false);
       onSaved(data.card);
       onClose();
     } catch {
@@ -116,49 +122,57 @@ function CardEditModalInner({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-border bg-surface shadow-2xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border px-5 py-4 sm:px-6">
-          <h2 className="font-serif text-2xl tracking-tight">Edit Card</h2>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPreview((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1 text-xs text-ink-secondary hover:text-ink"
-            >
-              {preview ? (
-                <>
-                  <EyeOff className="h-3.5 w-3.5" />
-                  Edit Raw
-                </>
+    <>
+      <Dialog
+        open
+        onClose={onClose}
+        size="xl"
+        title="Edit Card"
+        headerExtra={
+          <Button
+            variant="secondary"
+            size="xs"
+            leftIcon={
+              preview ? (
+                <EyeOff className="h-3.5 w-3.5" />
               ) : (
-                <>
-                  <Eye className="h-3.5 w-3.5" />
-                  Preview
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg p-1.5 text-ink-secondary hover:bg-surface-hover hover:text-ink"
-              aria-label="Close edit modal"
+                <Eye className="h-3.5 w-3.5" />
+              )
+            }
+            onClick={() => setPreview((v) => !v)}
+          >
+            {preview ? "Edit Raw" : "Preview"}
+          </Button>
+        }
+        footer={
+          <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={saving}
+              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={() => setConfirmResetOpen(true)}
             >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+              Reset FSRS Progress
+            </Button>
 
-        <div
-          data-lenis-prevent
-          className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6"
-        >
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                variant="accent"
+                size="sm"
+                loading={saving}
+                onClick={() => void submitUpdate(false)}
+              >
+                {saving ? "Saving..." : "Save Changes"}
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-4">
           {preview ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-border bg-bg p-4">
@@ -182,7 +196,11 @@ function CardEditModalInner({
                     Front
                   </label>
                   <label className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-surface-hover hover:text-ink">
-                    <ImagePlus className="h-3 w-3" />
+                    {uploadingSide === "front" ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-accent" />
+                    ) : (
+                      <ImagePlus className="h-3 w-3" />
+                    )}
                     <span>
                       {uploadingSide === "front" ? "Compressing..." : "Diagram"}
                     </span>
@@ -198,22 +216,26 @@ function CardEditModalInner({
                     />
                   </label>
                 </div>
-                <textarea
+                <Textarea
                   rows={3}
                   autoFocus
                   value={front}
                   onChange={(e) => setFront(e.target.value)}
                   onPaste={(e) => void handlePaste("front", e)}
-                  className="w-full rounded-xl border border-border bg-bg p-3 text-sm text-ink outline-hidden focus:border-accent"
                 />
               </div>
+
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <label className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
                     Back
                   </label>
                   <label className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-surface-hover hover:text-ink">
-                    <ImagePlus className="h-3 w-3" />
+                    {uploadingSide === "back" ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-accent" />
+                    ) : (
+                      <ImagePlus className="h-3 w-3" />
+                    )}
                     <span>
                       {uploadingSide === "back" ? "Compressing..." : "Diagram"}
                     </span>
@@ -229,24 +251,24 @@ function CardEditModalInner({
                     />
                   </label>
                 </div>
-                <textarea
+                <Textarea
                   rows={5}
                   value={back}
                   onChange={(e) => setBack(e.target.value)}
                   onPaste={(e) => void handlePaste("back", e)}
-                  className="w-full rounded-xl border border-border bg-bg p-3 text-sm text-ink outline-hidden focus:border-accent"
                 />
               </div>
+
               <div>
                 <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
                   Tags
                 </label>
-                <input
+                <Input
                   type="text"
                   value={tagsText}
                   onChange={(e) => setTagsText(e.target.value)}
                   placeholder="tag1, tag2"
-                  className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs text-ink outline-hidden focus:border-accent"
+                  className="py-2 text-xs"
                 />
               </div>
             </>
@@ -258,38 +280,18 @@ function CardEditModalInner({
             </p>
           )}
         </div>
+      </Dialog>
 
-        <div className="flex flex-col-reverse gap-2.5 border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void submitUpdate(true)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs text-ink-secondary transition-colors hover:border-amber-500/40 hover:text-amber-500"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset FSRS Progress
-          </button>
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-border px-4 py-2 text-xs font-medium text-ink-secondary hover:bg-surface-hover"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void submitUpdate(false)}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 sm:flex-none"
-            >
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {saving ? "Saving..." : "Save Changes"}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      <ConfirmDialog
+        open={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        onConfirm={() => submitUpdate(true)}
+        loading={saving}
+        tone="warning"
+        title="Reset FSRS Progress?"
+        confirmLabel="Reset Card & Save"
+        description="This will reset the card's stability, difficulty, and review count back to New and save any content edits."
+      />
+    </>
   );
 }

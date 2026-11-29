@@ -1,11 +1,17 @@
 "use client";
 
+import { clsx } from "clsx";
 import {
+  ArrowRight,
   ArrowUpRight,
   BookOpen,
+  CheckCircle2,
   Download,
   Flame,
   FolderOpen,
+  Layers,
+  LayoutGrid,
+  List,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -13,63 +19,91 @@ import {
   Search,
   Shuffle,
   Sparkles,
+  Target,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AiGeneratorDrawer } from "@/components/AiGeneratorDrawer";
-import { CommandPalette } from "@/components/CommandPalette";
+import { AppShell } from "@/components/AppShell";
 import { DeckModal } from "@/components/DeckModal";
 import { ImportModal } from "@/components/ImportModal";
 import { MixDecksModal } from "@/components/MixDecksModal";
-import { Navbar } from "@/components/Navbar";
+import { usePreferences } from "@/components/PreferencesProvider";
 import { useToast } from "@/components/ToastProvider";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Select } from "@/components/ui/Input";
 import { ACCENT_META } from "@/lib/accents";
 import { emitNavStart } from "@/lib/nav-events";
 import type { DeckSummary, StatsSummary } from "@/lib/types";
-import { clsx } from "clsx";
 
 interface DeckDashboardProps {
   initialDecks: DeckSummary[];
   initialStats: StatsSummary;
   authEnabled: boolean;
+  initialAction?: "mix" | "import" | "ai" | "new";
 }
+
+type DeckFilter = "all" | "due" | "new" | "mastered";
+type DeckSort = "attention" | "updated" | "alpha" | "cards";
+type DeckViewMode = "grid" | "list";
 
 export function DeckDashboard({
   initialDecks,
   initialStats,
   authEnabled,
+  initialAction,
 }: DeckDashboardProps) {
   const router = useRouter();
   const { toast } = useToast();
+  const { preferences } = usePreferences();
+
   const [decks, setDecks] = useState<DeckSummary[]>(initialDecks);
   const [stats, setStats] = useState<StatsSummary>(initialStats);
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<DeckFilter>("all");
+  const [sort, setSort] = useState<DeckSort>("attention");
+  const [viewMode, setViewMode] = useState<DeckViewMode>("grid");
   const [refreshing, setRefreshing] = useState(false);
-  const [deletingDeckId, setDeletingDeckId] = useState<string | null>(null);
 
-  const [deckModalOpen, setDeckModalOpen] = useState(false);
+  const [deckModalOpen, setDeckModalOpen] = useState(initialAction === "new");
   const [editingDeck, setEditingDeck] = useState<DeckSummary | null>(null);
-  const [mixOpen, setMixOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
+  const [confirmDeleteDeck, setConfirmDeleteDeck] = useState<DeckSummary | null>(
+    null
+  );
+  const [deleting, setDeleting] = useState(false);
+
+  const [mixOpen, setMixOpen] = useState(initialAction === "mix");
+  const [importOpen, setImportOpen] = useState(initialAction === "import");
+  const [aiOpen, setAiOpen] = useState(initialAction === "ai");
   const [menuDeckId, setMenuDeckId] = useState<string | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setCommandOpen((v) => !v);
-      } else if (e.key === "Escape") {
-        setCommandOpen(false);
+    if (!menuDeckId) return;
+    function onPointerDown(e: MouseEvent) {
+      if (
+        menuContainerRef.current &&
+        e.target instanceof Node &&
+        !menuContainerRef.current.contains(e.target)
+      ) {
         setMenuDeckId(null);
       }
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenuDeckId(null);
+    }
+    document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuDeckId]);
 
   async function refreshAll() {
     setRefreshing(true);
@@ -91,17 +125,16 @@ export function DeckDashboard({
     }
   }
 
-  async function handleDeleteDeck(deck: DeckSummary) {
-    setMenuDeckId(null);
-    if (!window.confirm(`Delete "${deck.name}" and all ${deck.totalCards} cards?`)) {
-      return;
-    }
-    setDeletingDeckId(deck.id);
+  async function executeDeleteDeck() {
+    if (!confirmDeleteDeck) return;
+    const target = confirmDeleteDeck;
+    setDeleting(true);
     try {
-      const res = await fetch(`/api/decks/${deck.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/decks/${target.id}`, { method: "DELETE" });
       if (res.ok) {
-        setDecks((prev) => prev.filter((d) => d.id !== deck.id));
-        toast(`Deleted "${deck.name}"`, "success");
+        setDecks((prev) => prev.filter((d) => d.id !== target.id));
+        toast(`Deleted "${target.name}"`, "success");
+        setConfirmDeleteDeck(null);
         void refreshAll();
       } else {
         toast("Failed to delete deck", "error");
@@ -109,45 +142,125 @@ export function DeckDashboard({
     } catch {
       toast("Network error while deleting deck", "error");
     } finally {
-      setDeletingDeckId(null);
+      setDeleting(false);
     }
   }
-
-  const filteredDecks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return decks;
-    return decks.filter(
-      (d) =>
-        d.name.toLowerCase().includes(q) ||
-        d.description.toLowerCase().includes(q)
-    );
-  }, [decks, search]);
 
   const totalDue = useMemo(
     () => decks.reduce((sum, d) => sum + d.dueCount, 0),
     [decks]
   );
 
-  return (
-    <div className="min-h-screen bg-bg text-ink">
-      <Navbar
-        streakDays={stats.streakDays}
-        totalDue={totalDue}
-        authEnabled={authEnabled}
-        onOpenMix={() => setMixOpen(true)}
-        onOpenImport={() => setImportOpen(true)}
-        onOpenAi={() => setAiOpen(true)}
-        onOpenCommand={() => setCommandOpen(true)}
-      />
+  const totalNew = useMemo(
+    () => decks.reduce((sum, d) => sum + d.newCount, 0),
+    [decks]
+  );
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-        {/* Editorial Hero Summary */}
-        <section className="flex flex-col justify-between gap-6 border-b border-border pb-8 lg:flex-row lg:items-end">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ink-tertiary">
-              <span>Spaced Repetition</span>
+  const totalCards = useMemo(
+    () => decks.reduce((sum, d) => sum + d.totalCards, 0),
+    [decks]
+  );
+
+  const dueDecks = useMemo(
+    () => decks.filter((d) => d.dueCount > 0),
+    [decks]
+  );
+
+  const reviewHref = useMemo(() => {
+    if (dueDecks.length === 1) {
+      return `/decks/${dueDecks[0].id}/study`;
+    }
+    if (dueDecks.length > 1) {
+      const ids = dueDecks.map((d) => d.id).join(",");
+      return `/study?decks=${ids}&mode=study&shuffle=0`;
+    }
+    return null;
+  }, [dueDecks]);
+
+  const filterCounts = useMemo(
+    () => ({
+      all: decks.length,
+      due: decks.filter((d) => d.dueCount > 0).length,
+      new: decks.filter((d) => d.newCount > 0).length,
+      mastered: decks.filter(
+        (d) => d.totalCards > 0 && d.masteredCount === d.totalCards
+      ).length,
+    }),
+    [decks]
+  );
+
+  const filteredDecks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = decks.filter((d) => {
+      if (filter === "due" && d.dueCount === 0) return false;
+      if (filter === "new" && d.newCount === 0) return false;
+      if (
+        filter === "mastered" &&
+        !(d.totalCards > 0 && d.masteredCount === d.totalCards)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.description.toLowerCase().includes(q)
+      );
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sort === "attention") {
+        if (b.dueCount !== a.dueCount) return b.dueCount - a.dueCount;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      }
+      if (sort === "alpha") {
+        return a.name.localeCompare(b.name);
+      }
+      if (sort === "cards") {
+        return b.totalCards - a.totalCards;
+      }
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }, [decks, filter, search, sort]);
+
+  const dailyGoalPct = Math.min(
+    100,
+    Math.round(
+      (stats.reviewedToday / Math.max(1, preferences.dailyGoal)) * 100
+    )
+  );
+
+  const todayLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat("en-US", {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      }).format(new Date()),
+    []
+  );
+
+  return (
+    <AppShell
+      decks={decks}
+      streakDays={stats.streakDays}
+      reviewedToday={stats.reviewedToday}
+      authEnabled={authEnabled}
+      onNewDeck={() => {
+        setEditingDeck(null);
+        setDeckModalOpen(true);
+      }}
+      onOpenMix={() => setMixOpen(true)}
+      onOpenImport={() => setImportOpen(true)}
+      onOpenAi={() => setAiOpen(true)}
+    >
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
+        {/* Welcome & Primary Review Callout */}
+        <section className="flex flex-col justify-between gap-5 border-b border-border pb-7 lg:flex-row lg:items-end">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-tertiary">
+              <span>{todayLabel}</span>
               <span>·</span>
-              <span>MongoDB Atlas</span>
+              <span>FSRS Workspace</span>
               {refreshing && (
                 <span className="inline-flex items-center gap-1 text-accent">
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -155,60 +268,197 @@ export function DeckDashboard({
                 </span>
               )}
             </div>
-            <h1 className="font-serif text-4xl tracking-tight sm:text-5xl">
+
+            <h1 className="font-serif text-4xl tracking-tight text-ink sm:text-[44px] sm:leading-[1.08]">
               {totalDue > 0 ? (
                 <>
-                  <span className="italic text-accent">{totalDue}</span>{" "}
-                  card{totalDue === 1 ? "" : "s"} due today.
+                  <span className="italic text-accent">{totalDue}</span> card
+                  {totalDue === 1 ? "" : "s"} due for review.
+                </>
+              ) : decks.length > 0 ? (
+                <>
+                  All caught up{" "}
+                  <span className="italic text-emerald-500 dark:text-emerald-400">
+                    for today.
+                  </span>
                 </>
               ) : (
                 <>
-                  All caught up <span className="italic text-emerald-400">for today.</span>
+                  Build a focused{" "}
+                  <span className="italic text-accent">study library.</span>
                 </>
               )}
             </h1>
-            <p className="max-w-xl text-sm text-ink-secondary">
-              Front &amp; back flashcards powered by FSRS. Keep sessions crisp with
-              keyboard shortcuts, Markdown, code blocks, and LaTeX.
+
+            <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
+              {totalDue > 0
+                ? `${dueDecks.length} deck${dueDecks.length === 1 ? "" : "s"} waiting · ${totalNew} new card${totalNew === 1 ? "" : "s"} across ${totalCards} total cards.`
+                : decks.length > 0
+                  ? `You completed ${stats.reviewedToday} review${stats.reviewedToday === 1 ? "" : "s"} today. Mix decks to cram or generate fresh material.`
+                  : "Create a deck, drop in an official Anki .apkg package, or generate flashcards from notes and PDFs with Gemini."}
             </p>
           </div>
 
-          {/* Stats + 12-week activity */}
-          <div className="flex flex-col gap-3 overflow-hidden rounded-2xl border border-border bg-surface p-4 sm:min-w-[310px]">
-            <div className="flex items-center justify-between gap-4 text-xs">
-              <div className="flex items-center gap-1.5 whitespace-nowrap text-ink-secondary">
-                <Flame className="h-3.5 w-3.5 text-amber-400" />
-                <span>
-                  <strong className="font-semibold text-ink">
-                    {stats.streakDays}d
-                  </strong>{" "}
-                  streak
+          <div className="flex flex-wrap items-center gap-2">
+            {reviewHref ? (
+              <Link
+                href={reviewHref}
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent-strong px-4 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-92"
+              >
+                <BookOpen className="h-4 w-4" />
+                <span>Start Reviewing ({totalDue})</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            ) : decks.some((d) => d.totalCards > 0) ? (
+              <Button
+                variant="primary"
+                size="lg"
+                leftIcon={<Shuffle className="h-4 w-4" />}
+                onClick={() => setMixOpen(true)}
+              >
+                Mix &amp; Cram Decks
+              </Button>
+            ) : (
+              <Button
+                variant="accent"
+                size="lg"
+                leftIcon={<Plus className="h-4 w-4" />}
+                onClick={() => {
+                  setEditingDeck(null);
+                  setDeckModalOpen(true);
+                }}
+              >
+                Create First Deck
+              </Button>
+            )}
+
+            <Button
+              variant="secondary"
+              size="lg"
+              leftIcon={<Sparkles className="h-3.5 w-3.5 text-accent" />}
+              onClick={() => setAiOpen(true)}
+            >
+              AI Studio
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="lg"
+              leftIcon={<Plus className="h-3.5 w-3.5" />}
+              onClick={() => {
+                setEditingDeck(null);
+                setDeckModalOpen(true);
+              }}
+            >
+              New Deck
+            </Button>
+          </div>
+        </section>
+
+        {/* Focused Overview Strip */}
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* Card 1: Daily Goal */}
+          <div className="card-surface-highlight flex flex-col justify-between rounded-xl border border-border bg-surface p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-tertiary">
+                <Target className="h-3.5 w-3.5 text-accent" />
+                Today&apos;s Goal
+              </span>
+              <Link
+                href="/settings"
+                className="font-mono text-[11px] text-ink-tertiary transition-colors hover:text-ink"
+              >
+                Edit
+              </Link>
+            </div>
+
+            <div className="mt-3 flex items-baseline justify-between gap-2">
+              <div className="font-serif text-3xl tracking-tight text-ink tabular-nums">
+                {stats.reviewedToday}
+                <span className="ml-1 font-sans text-sm font-normal text-ink-tertiary">
+                  / {preferences.dailyGoal} reviews
                 </span>
               </div>
-              <div className="whitespace-nowrap text-ink-secondary">
-                <strong className="font-semibold text-ink">
-                  {stats.reviewedToday}
-                </strong>{" "}
-                today
+              {stats.reviewedToday >= preferences.dailyGoal && (
+                <Badge variant="success">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Goal met
+                </Badge>
+              )}
+            </div>
+
+            <div className="mt-3">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+                <div
+                  className="h-full rounded-full bg-accent transition-all duration-300"
+                  style={{ width: `${dailyGoalPct}%` }}
+                />
               </div>
-              <div className="whitespace-nowrap text-ink-secondary">
-                {stats.retentionRate7d !== null ? (
-                  <>
-                    <strong className="font-semibold text-ink">
-                      {stats.retentionRate7d}%
-                    </strong>{" "}
-                    7d recall
-                  </>
-                ) : (
-                  <span className="text-ink-tertiary">New session</span>
-                )}
+              <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-ink-tertiary tabular-nums">
+                <span>{totalDue} due now</span>
+                <span>{totalNew} new queued</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Streak & Retention */}
+          <div className="card-surface-highlight flex flex-col justify-between rounded-xl border border-border bg-surface p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-tertiary">
+                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                Study Rhythm
+              </span>
+              <span className="font-mono text-[11px] text-ink-tertiary">
+                7d window
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <div className="font-serif text-3xl tracking-tight text-ink tabular-nums">
+                  {stats.streakDays}d
+                </div>
+                <div className="text-xs text-ink-secondary">Active streak</div>
+              </div>
+              <div className="border-l border-border pl-3">
+                <div className="font-serif text-3xl tracking-tight text-ink tabular-nums">
+                  {stats.retentionRate7d !== null
+                    ? `${stats.retentionRate7d}%`
+                    : "—"}
+                </div>
+                <div className="text-xs text-ink-secondary">
+                  {stats.retentionRate7d !== null
+                    ? "7-day recall"
+                    : "No recent logs"}
+                </div>
               </div>
             </div>
 
-            {/* 12-week mini heatmap */}
-            <div className="overflow-x-auto pb-0.5">
+            <div className="mt-3 font-mono text-[11px] text-ink-tertiary tabular-nums">
+              {decks.length} deck{decks.length === 1 ? "" : "s"} · {totalCards}{" "}
+              total cards
+            </div>
+          </div>
+
+          {/* Card 3: 12-week Activity Heatmap */}
+          <div className="card-surface-highlight flex flex-col justify-between rounded-xl border border-border bg-surface p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-ink-tertiary">
+                12-Week Activity
+              </span>
+              <div className="flex items-center gap-1 text-[10px] text-ink-tertiary">
+                <span>Less</span>
+                <span className="h-2 w-2 rounded-[2px] bg-surface-elevated" />
+                <span className="h-2 w-2 rounded-[2px] bg-accent/35" />
+                <span className="h-2 w-2 rounded-[2px] bg-accent/65" />
+                <span className="h-2 w-2 rounded-[2px] bg-accent" />
+                <span>More</span>
+              </div>
+            </div>
+
+            <div className="mt-3 overflow-x-auto pb-0.5">
               <div
-                className="grid w-max grid-flow-col grid-rows-7 gap-1 pt-1"
+                className="grid w-max grid-flow-col grid-rows-7 gap-1"
                 title="Last 12 weeks review activity"
               >
                 {stats.heatmap.map((cell) => {
@@ -216,14 +466,14 @@ export function DeckDashboard({
                     cell.count === 0
                       ? "bg-surface-elevated"
                       : cell.count < 5
-                        ? "bg-indigo-500/35"
+                        ? "bg-accent/35"
                         : cell.count < 15
-                          ? "bg-indigo-500/65"
-                          : "bg-indigo-400";
+                          ? "bg-accent/65"
+                          : "bg-accent";
                   return (
                     <div
                       key={cell.date}
-                      title={`${cell.date}: ${cell.count} reviews`}
+                      title={`${cell.date}: ${cell.count} review${cell.count === 1 ? "" : "s"}`}
                       className={clsx("h-2.5 w-2.5 rounded-[3px]", level)}
                     />
                   );
@@ -233,237 +483,459 @@ export function DeckDashboard({
           </div>
         </section>
 
-        {/* Action Toolbar */}
-        <section className="mt-7 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:max-w-sm sm:flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter decks..."
-              className="w-full rounded-xl border border-border bg-surface py-2.5 pr-3 pl-9 text-sm text-ink outline-hidden transition-colors focus:border-accent sm:py-2"
-            />
-          </div>
+        {/* Deck Library Section */}
+        <section className="space-y-4">
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+            {/* Search & Filters */}
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filter decks..."
+                  className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-8 text-xs text-ink outline-hidden transition-colors placeholder:text-ink-tertiary focus:border-accent"
+                />
+              </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-            {decks.some((d) => d.totalCards > 0) && (
-              <button
-                type="button"
-                onClick={() => setMixOpen(true)}
-                className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+              <div className="inline-flex w-fit rounded-lg border border-border bg-surface p-0.5">
+                {(
+                  [
+                    { id: "all", label: "All", count: filterCounts.all },
+                    { id: "due", label: "Due", count: filterCounts.due },
+                    { id: "new", label: "New", count: filterCounts.new },
+                    {
+                      id: "mastered",
+                      label: "Mastered",
+                      count: filterCounts.mastered,
+                    },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setFilter(pill.id)}
+                    className={clsx(
+                      "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      filter === pill.id
+                        ? "bg-surface-elevated text-ink shadow-2xs"
+                        : "text-ink-secondary hover:text-ink"
+                    )}
+                  >
+                    <span>{pill.label}</span>
+                    <span className="font-mono text-[10px] text-ink-tertiary tabular-nums">
+                      {pill.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Sort, View Mode & Quick Actions */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as DeckSort)}
+                className="h-9"
+                aria-label="Sort decks"
               >
-                <Shuffle className="h-3.5 w-3.5 text-accent" />
-                Mix Decks
-              </button>
-            )}
+                <option value="attention">Sort: Needs attention</option>
+                <option value="updated">Sort: Recently updated</option>
+                <option value="alpha">Sort: Alphabetical</option>
+                <option value="cards">Sort: Most cards</option>
+              </Select>
 
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
-            >
-              <Download className="h-3.5 w-3.5 text-ink-secondary" />
-              Import
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAiOpen(true)}
-              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent/60 hover:bg-surface-hover"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-accent" />
-              AI Generate
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setEditingDeck(null);
-                setDeckModalOpen(true);
-              }}
-              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-medium text-white transition-opacity hover:opacity-90"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Deck
-            </button>
-          </div>
-        </section>
-
-        {/* Deck Grid */}
-        {filteredDecks.length === 0 ? (
-          <div className="mt-10 rounded-3xl border border-dashed border-border-strong bg-surface/50 px-6 py-16 text-center">
-            <p className="font-serif text-2xl text-ink">
-              {decks.length === 0
-                ? "Create your first deck"
-                : "No decks match your filter"}
-            </p>
-            <p className="mx-auto mt-2 max-w-md text-sm text-ink-secondary">
-              {decks.length === 0
-                ? "Start from scratch, import an Anki .txt/.csv deck, or generate cards from notes or a PDF with Gemini."
-                : "Try a different search term or clear the filter."}
-            </p>
-          </div>
-        ) : (
-          <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {filteredDecks.map((deck) => {
-              const accent = ACCENT_META[deck.accent];
-              const total = Math.max(1, deck.totalCards);
-              const masteredPct = Math.round((deck.masteredCount / total) * 100);
-              const learningPct = Math.round((deck.learningCount / total) * 100);
-
-              return (
-                <article
-                  key={deck.id}
+              <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
                   className={clsx(
-                    "group relative flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 transition-all hover:border-border-strong",
-                    deletingDeckId === deck.id && "pointer-events-none opacity-55"
+                    "inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors",
+                    viewMode === "grid"
+                      ? "bg-surface-elevated text-ink"
+                      : "text-ink-tertiary hover:text-ink"
                   )}
+                  aria-label="Grid view"
+                  title="Grid view"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2.5">
-                      <Link
-                        href={`/decks/${deck.id}`}
-                        className="flex min-w-0 flex-1 items-center gap-2.5"
-                      >
-                        <span
-                          className={clsx(
-                            "h-2.5 w-2.5 shrink-0 rounded-full",
-                            accent.dot
-                          )}
-                        />
-                        <h2 className="truncate font-serif text-xl tracking-tight text-ink transition-colors group-hover:text-accent sm:text-2xl">
-                          {deck.name}
-                        </h2>
-                      </Link>
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  className={clsx(
+                    "inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors",
+                    viewMode === "list"
+                      ? "bg-surface-elevated text-ink"
+                      : "text-ink-tertiary hover:text-ink"
+                  )}
+                  aria-label="List view"
+                  title="List view"
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
 
-                      <div className="relative flex shrink-0 items-center gap-1.5">
-                        {deck.dueCount > 0 && (
+          {filteredDecks.length === 0 ? (
+            decks.length === 0 ? (
+              <EmptyState
+                icon={<Layers className="h-5 w-5" />}
+                title="Create your first deck"
+                description="Start a deck manually, drop an official Anki .apkg shared deck, or turn lecture notes and PDFs into flashcards with Gemini."
+                actions={
+                  <>
+                    <Button
+                      variant="accent"
+                      size="md"
+                      leftIcon={<Plus className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        setEditingDeck(null);
+                        setDeckModalOpen(true);
+                      }}
+                    >
+                      New Deck
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      leftIcon={<Download className="h-3.5 w-3.5" />}
+                      onClick={() => setImportOpen(true)}
+                    >
+                      Import .apkg / Text
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      leftIcon={<Sparkles className="h-3.5 w-3.5 text-accent" />}
+                      onClick={() => setAiOpen(true)}
+                    >
+                      Generate with AI
+                    </Button>
+                  </>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={<Search className="h-5 w-5" />}
+                title="No matching decks"
+                description="No decks match your current search or filter."
+                actions={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSearch("");
+                      setFilter("all");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
+            )
+          ) : viewMode === "grid" ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {filteredDecks.map((deck) => {
+                const accent = ACCENT_META[deck.accent];
+                const total = Math.max(1, deck.totalCards);
+                const masteredPct = Math.round(
+                  (deck.masteredCount / total) * 100
+                );
+                const learningPct = Math.round(
+                  (deck.learningCount / total) * 100
+                );
+                const isMenuOpen = menuDeckId === deck.id;
+
+                return (
+                  <article
+                    key={deck.id}
+                    className="group relative flex flex-col justify-between rounded-xl border border-border bg-surface p-5 transition-all duration-150 hover:border-border-strong hover:bg-surface/95"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2.5">
+                        <Link
+                          href={`/decks/${deck.id}`}
+                          className="flex min-w-0 flex-1 items-center gap-2.5"
+                        >
                           <span
                             className={clsx(
-                              "shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums",
-                              accent.softBg,
-                              accent.text
+                              "h-2.5 w-2.5 shrink-0 rounded-full",
+                              accent.dot
                             )}
+                          />
+                          <h2 className="truncate font-serif text-xl tracking-tight text-ink transition-colors group-hover:text-accent sm:text-[22px]">
+                            {deck.name}
+                          </h2>
+                        </Link>
+
+                        <div
+                          ref={isMenuOpen ? menuContainerRef : undefined}
+                          className="relative flex shrink-0 items-center gap-1.5"
+                        >
+                          {deck.dueCount > 0 ? (
+                            <span
+                              className={clsx(
+                                "shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums",
+                                accent.softBg,
+                                accent.text
+                              )}
+                            >
+                              {deck.dueCount} due
+                            </span>
+                          ) : deck.totalCards > 0 ? (
+                            <Badge variant="neutral">Caught up</Badge>
+                          ) : null}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMenuDeckId((cur) =>
+                                cur === deck.id ? null : deck.id
+                              )
+                            }
+                            className="shrink-0 rounded-md p-1 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
+                            aria-label="Deck options"
                           >
-                            {deck.dueCount} due
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+
+                          {isMenuOpen && (
+                            <div className="animate-page-enter absolute top-8 right-0 z-20 w-44 rounded-lg border border-border-strong bg-surface-elevated p-1 shadow-xl">
+                              <Link
+                                href={`/decks/${deck.id}/study`}
+                                onClick={() => setMenuDeckId(null)}
+                                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
+                              >
+                                <BookOpen className="h-3.5 w-3.5 text-accent" />
+                                Study Due ({deck.dueCount})
+                              </Link>
+                              <Link
+                                href={`/decks/${deck.id}/study?mode=cram`}
+                                onClick={() => setMenuDeckId(null)}
+                                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
+                              >
+                                <Layers className="h-3.5 w-3.5 text-ink-secondary" />
+                                Cram All Cards
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuDeckId(null);
+                                  setEditingDeck(deck);
+                                  setDeckModalOpen(true);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
+                              >
+                                <Pencil className="h-3.5 w-3.5 text-ink-secondary" />
+                                Edit Deck
+                              </button>
+                              <div className="my-1 border-t border-border" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuDeckId(null);
+                                  setConfirmDeleteDeck(deck);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-rose-500 hover:bg-rose-500/10 dark:text-rose-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete Deck
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="mt-2 line-clamp-2 min-h-[2.4rem] text-xs leading-relaxed text-ink-secondary">
+                        {deck.description || "Front & back flashcard deck."}
+                      </p>
+                    </div>
+
+                    <div className="mt-5 space-y-3">
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[11px] text-ink-tertiary tabular-nums">
+                          <span className="whitespace-nowrap">
+                            {deck.totalCards} card
+                            {deck.totalCards === 1 ? "" : "s"}
                           </span>
+                          <span className="truncate whitespace-nowrap">
+                            {deck.masteredCount} mastered · {deck.newCount} new
+                          </span>
+                        </div>
+                        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+                          {deck.totalCards > 0 && (
+                            <>
+                              <div
+                                className={clsx("h-full", accent.bar)}
+                                style={{ width: `${masteredPct}%` }}
+                              />
+                              <div
+                                className="h-full bg-ink-tertiary/45"
+                                style={{ width: `${learningPct}%` }}
+                              />
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <Link
+                          href={
+                            deck.dueCount > 0
+                              ? `/decks/${deck.id}/study`
+                              : `/decks/${deck.id}/study?mode=cram`
+                          }
+                          className={clsx(
+                            "inline-flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-opacity hover:opacity-90",
+                            deck.totalCards === 0
+                              ? "pointer-events-none border border-border bg-bg text-ink-tertiary opacity-45"
+                              : deck.dueCount > 0
+                                ? "bg-ink text-bg"
+                                : "border border-border bg-bg text-ink hover:border-border-strong"
+                          )}
+                        >
+                          <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                          {deck.dueCount > 0
+                            ? `Study (${deck.dueCount})`
+                            : "Cram Deck"}
+                        </Link>
+
+                        <Link
+                          href={`/decks/${deck.id}`}
+                          className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-bg px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          <span>Open</span>
+                          <ArrowUpRight className="h-3 w-3 opacity-60" />
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+              {filteredDecks.map((deck) => {
+                const accent = ACCENT_META[deck.accent];
+                const isMenuOpen = menuDeckId === deck.id;
+                return (
+                  <div
+                    key={deck.id}
+                    className="flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-surface-elevated/45 sm:flex-row sm:items-center"
+                  >
+                    <Link
+                      href={`/decks/${deck.id}`}
+                      className="flex min-w-0 flex-1 items-center gap-3"
+                    >
+                      <span
+                        className={clsx(
+                          "h-2.5 w-2.5 shrink-0 rounded-full",
+                          accent.dot
                         )}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-serif text-lg tracking-tight text-ink hover:text-accent">
+                            {deck.name}
+                          </span>
+                          {deck.dueCount > 0 && (
+                            <span
+                              className={clsx(
+                                "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums",
+                                accent.softBg,
+                                accent.text
+                              )}
+                            >
+                              {deck.dueCount} due
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate text-xs text-ink-secondary">
+                          {deck.description || "Front & back flashcard deck."}
+                        </p>
+                      </div>
+                    </Link>
+
+                    <div
+                      ref={isMenuOpen ? menuContainerRef : undefined}
+                      className="relative flex shrink-0 items-center justify-between gap-2 sm:justify-end"
+                    >
+                      <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
+                        {deck.totalCards} cards · {deck.masteredCount} mastered
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
+                        <Link
+                          href={
+                            deck.dueCount > 0
+                              ? `/decks/${deck.id}/study`
+                              : `/decks/${deck.id}/study?mode=cram`
+                          }
+                          className={clsx(
+                            "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium",
+                            deck.totalCards === 0
+                              ? "pointer-events-none border border-border bg-bg text-ink-tertiary opacity-45"
+                              : deck.dueCount > 0
+                                ? "bg-ink text-bg"
+                                : "border border-border bg-bg text-ink hover:border-border-strong"
+                          )}
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          {deck.dueCount > 0 ? "Study" : "Cram"}
+                        </Link>
+
                         <button
                           type="button"
-                          disabled={deletingDeckId === deck.id}
                           onClick={() =>
                             setMenuDeckId((cur) =>
                               cur === deck.id ? null : deck.id
                             )
                           }
-                          className="shrink-0 rounded-lg p-1 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
+                          className="rounded-lg p-1.5 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
                           aria-label="Deck options"
                         >
-                          {deletingDeckId === deck.id ? (
-                            <Loader2 className="h-4 w-4 animate-spin text-accent" />
-                          ) : (
-                            <MoreHorizontal className="h-4 w-4" />
-                          )}
+                          <MoreHorizontal className="h-4 w-4" />
                         </button>
-
-                        {menuDeckId === deck.id && (
-                          <div className="absolute top-8 right-0 z-20 w-40 rounded-xl border border-border bg-surface-elevated p-1 shadow-xl">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuDeckId(null);
-                                setEditingDeck(deck);
-                                setDeckModalOpen(true);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
-                            >
-                              <Pencil className="h-3.5 w-3.5 text-ink-secondary" />
-                              Edit Deck
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteDeck(deck)}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-rose-400 hover:bg-rose-500/10"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Delete Deck
-                            </button>
-                          </div>
-                        )}
                       </div>
-                    </div>
 
-                    <p className="mt-2 line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-ink-secondary">
-                      {deck.description || "Front & back flashcard deck."}
-                    </p>
-                  </div>
-
-                  <div className="mt-5 space-y-3">
-                    {/* Mastery Progress Bar */}
-                    <div>
-                      <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[11px] text-ink-tertiary tabular-nums">
-                        <span className="whitespace-nowrap">
-                          {deck.totalCards} cards
-                        </span>
-                        <span className="truncate whitespace-nowrap">
-                          {deck.masteredCount} mastered · {deck.newCount} new
-                        </span>
-                      </div>
-                      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
-                        {deck.totalCards > 0 && (
-                          <>
-                            <div
-                              className={clsx("h-full", accent.bar)}
-                              style={{ width: `${masteredPct}%` }}
-                            />
-                            <div
-                              className="h-full bg-ink-tertiary/45"
-                              style={{ width: `${learningPct}%` }}
-                            />
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Actions */}
-                    <div className="flex items-center gap-2 pt-1">
-                      <Link
-                        href={
-                          deck.dueCount > 0
-                            ? `/decks/${deck.id}/study`
-                            : `/decks/${deck.id}/study?mode=cram`
-                        }
-                        className={clsx(
-                          "inline-flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-medium transition-opacity hover:opacity-90",
-                          deck.totalCards === 0
-                            ? "pointer-events-none border border-border bg-bg text-ink-tertiary opacity-50"
-                            : deck.dueCount > 0
-                              ? "bg-ink text-bg"
-                              : "border border-border bg-bg text-ink hover:border-border-strong"
-                        )}
-                      >
-                        <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                        {deck.dueCount > 0
-                          ? `Study (${deck.dueCount})`
-                          : "Cram Deck"}
-                      </Link>
-
-                      <Link
-                        href={`/decks/${deck.id}`}
-                        className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-border bg-bg px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
-                      >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        Cards
-                        <ArrowUpRight className="h-3 w-3 opacity-60" />
-                      </Link>
+                      {isMenuOpen && (
+                        <div className="animate-page-enter absolute top-9 right-0 z-20 w-40 rounded-lg border border-border-strong bg-surface-elevated p-1 shadow-xl">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuDeckId(null);
+                              setEditingDeck(deck);
+                              setDeckModalOpen(true);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-ink-secondary" />
+                            Edit Deck
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuDeckId(null);
+                              setConfirmDeleteDeck(deck);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-rose-500 hover:bg-rose-500/10 dark:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete Deck
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
-                </article>
-              );
-            })}
-          </section>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </section>
       </main>
 
       <DeckModal
@@ -517,18 +989,20 @@ export function DeckDashboard({
         onClose={() => setMixOpen(false)}
       />
 
-      <CommandPalette
-        open={commandOpen}
-        decks={decks}
-        onClose={() => setCommandOpen(false)}
-        onNewDeck={() => {
-          setEditingDeck(null);
-          setDeckModalOpen(true);
-        }}
-        onOpenMix={() => setMixOpen(true)}
-        onOpenImport={() => setImportOpen(true)}
-        onOpenAi={() => setAiOpen(true)}
+      <ConfirmDialog
+        open={Boolean(confirmDeleteDeck)}
+        onClose={() => setConfirmDeleteDeck(null)}
+        onConfirm={executeDeleteDeck}
+        loading={deleting}
+        tone="danger"
+        title="Delete Deck"
+        confirmLabel="Delete Deck"
+        description={
+          confirmDeleteDeck
+            ? `Permanently delete "${confirmDeleteDeck.name}" and all ${confirmDeleteDeck.totalCards} card${confirmDeleteDeck.totalCards === 1 ? "" : "s"} inside it? Review history for this deck will also be removed.`
+            : ""
+        }
       />
-    </div>
+    </AppShell>
   );
 }

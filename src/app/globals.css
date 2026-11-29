@@ -17,36 +17,47 @@
   select:disabled {
     cursor: not-allowed;
   }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 :root {
-  --bg: #f8f7f4;
+  --bg: #f9f8f5;
   --surface: #ffffff;
-  --surface-elevated: #f1efe9;
-  --surface-hover: #eae6dd;
-  --border: #e4e0d6;
+  --surface-elevated: #f3f1ec;
+  --surface-hover: #eae7df;
+  --border: #e5e2da;
   --border-strong: #cfc9bc;
-  --text-primary: #17171a;
-  --text-secondary: #5c5b63;
-  --text-tertiary: #8a8891;
+  --text-primary: #151518;
+  --text-secondary: #5a5962;
+  --text-tertiary: #87858f;
   --accent: #4f46e5;
-  --accent-soft: rgba(79, 70, 229, 0.1);
-  --code-bg: #f3f1eb;
+  --accent-strong: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.09);
+  --code-bg: #f4f2ec;
+  --card-highlight: rgba(255, 255, 255, 0.8);
+  --shadow-card: 0 1px 2px rgba(15, 15, 20, 0.05), 0 12px 30px -14px rgba(15, 15, 20, 0.12);
 }
 
 .dark {
-  --bg: #0c0c0e;
-  --surface: #141417;
-  --surface-elevated: #1b1b20;
-  --surface-hover: #222229;
-  --border: #26262c;
-  --border-strong: #363640;
-  --text-primary: #f4f3ef;
-  --text-secondary: #9c9aa4;
-  --text-tertiary: #66656f;
-  --accent: #818cf8;
-  --accent-soft: rgba(129, 140, 248, 0.14);
-  --code-bg: #101014;
+  --bg: #0b0b0d;
+  --surface: #121215;
+  --surface-elevated: #18181c;
+  --surface-hover: #1f1f25;
+  --border: #232329;
+  --border-strong: #32323c;
+  --text-primary: #f2f1ed;
+  --text-secondary: #9896a0;
+  --text-tertiary: #676570;
+  --accent: #7c8cf8;
+  --accent-strong: #6366f1;
+  --accent-soft: rgba(124, 140, 248, 0.13);
+  --code-bg: #0e0e12;
+  --card-highlight: rgba(255, 255, 255, 0.04);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px -12px rgba(0, 0, 0, 0.65);
 }
 
 @theme inline {
@@ -60,6 +71,7 @@
   --color-ink-secondary: var(--text-secondary);
   --color-ink-tertiary: var(--text-tertiary);
   --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
@@ -79,9 +91,17 @@ body {
   color: var(--text-primary);
 }
 
+.shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+.card-surface-highlight {
+  box-shadow: inset 0 1px 0 0 var(--card-highlight), var(--shadow-card);
+}
+
 /* Tactile 3D Flashcard Flip */
 .perspective-stage {
-  perspective: 1400px;
+  perspective: 1600px;
 }
 
 .flip-card-inner {
@@ -113,13 +133,13 @@ body {
   }
 }
 
-/* Inline Cloze Pills (Medical / Architecture active recall) */
+/* Inline Cloze Pills (Medical / Architecture / CS active recall) */
 .cloze-blank {
   display: inline-flex;
   align-items: center;
   padding: 0.08em 0.55em;
   margin: 0 0.1em;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px dashed var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
@@ -131,11 +151,11 @@ body {
 
 .cloze-answer {
   display: inline;
-  padding: 0.08em 0.42em;
+  padding: 0.08em 0.44em;
   margin: 0 0.08em;
   border-radius: 6px;
   background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
   color: var(--text-primary);
   font-weight: 600;
 }
@@ -143,7 +163,7 @@ body {
 /* Flashcard Markdown / Code / Math Typography */
 .card-markdown {
   color: var(--text-primary);
-  line-height: 1.65;
+  line-height: 1.68;
   overflow-wrap: anywhere;
 }
 
@@ -156,7 +176,7 @@ body {
 }
 
 .card-markdown p {
-  margin: 0.65em 0;
+  margin: 0.7em 0;
 }
 
 .card-markdown strong {
@@ -166,8 +186,8 @@ body {
 
 .card-markdown ul,
 .card-markdown ol {
-  margin: 0.6em 0;
-  padding-left: 1.35em;
+  margin: 0.65em 0;
+  padding-left: 1.4em;
 }
 
 .card-markdown ul {
@@ -179,14 +199,20 @@ body {
 }
 
 .card-markdown li {
-  margin: 0.28em 0;
+  margin: 0.3em 0;
 }
 
 .card-markdown blockquote {
-  margin: 0.75em 0;
-  padding-left: 0.9em;
+  margin: 0.8em 0;
+  padding: 0.25em 0 0.25em 0.95em;
   border-left: 2px solid var(--accent);
   color: var(--text-secondary);
+}
+
+.card-markdown hr {
+  margin: 1rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
 .card-markdown h1,
@@ -195,7 +221,7 @@ body {
   font-family: var(--font-serif);
   font-weight: 400;
   line-height: 1.25;
-  margin: 0.8em 0 0.4em;
+  margin: 0.85em 0 0.4em;
 }
 
 .card-markdown h1 {
@@ -212,23 +238,23 @@ body {
 
 .card-markdown code:not(pre code) {
   font-family: var(--font-mono);
-  font-size: 0.86em;
-  padding: 0.14em 0.38em;
+  font-size: 0.85em;
+  padding: 0.14em 0.4em;
   border-radius: 5px;
   background-color: var(--surface-elevated);
   border: 1px solid var(--border);
 }
 
 .card-markdown pre {
-  margin: 0.85em 0;
-  padding: 0.9rem 1rem;
+  margin: 0.9em 0;
+  padding: 0.95rem 1.05rem;
   border-radius: 10px;
   background-color: var(--code-bg);
   border: 1px solid var(--border);
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 0.82rem;
-  line-height: 1.55;
+  line-height: 1.58;
   text-align: left;
 }
 
@@ -243,14 +269,15 @@ body {
   width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
-  margin: 0.75em 0;
-  font-size: 0.9rem;
+  margin: 0.85em 0;
+  font-size: 0.88rem;
+  border-radius: 8px;
 }
 
 .card-markdown th,
 .card-markdown td {
   border: 1px solid var(--border);
-  padding: 0.42rem 0.65rem;
+  padding: 0.48rem 0.72rem;
   text-align: left;
 }
 
@@ -260,10 +287,10 @@ body {
 }
 
 .card-markdown .katex-display {
-  margin: 0.8em 0;
+  margin: 0.85em 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.25rem 0;
+  padding: 0.3rem 0;
 }
 
 /* Highlight.js tokens (light & dark) */

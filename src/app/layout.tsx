@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Serif, Inter, JetBrains_Mono } from "next/font/google";
+import { PreferencesProvider } from "@/components/PreferencesProvider";
 import { SmoothScrollProvider } from "@/components/SmoothScrollProvider";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ToastProvider } from "@/components/ToastProvider";
@@ -25,11 +26,11 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Recall — Modern Flashcards",
+    default: "Recall — Spaced-Repetition Workspace",
     template: "%s · Recall",
   },
   description:
-    "Minimal, keyboard-first spaced-repetition flashcards with FSRS scheduling, Markdown/Code/LaTeX cards, and Gemini AI generation.",
+    "Minimal, keyboard-first spaced-repetition flashcards with FSRS scheduling, Markdown/Code/LaTeX cards, Anki .apkg import, and Gemini AI generation.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -39,8 +40,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0c0c0e" },
-    { media: "(prefers-color-scheme: light)", color: "#f8f7f4" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0b0d" },
+    { media: "(prefers-color-scheme: light)", color: "#f9f8f5" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -60,12 +61,14 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-bg text-ink antialiased">
         <ThemeProvider>
-          <ToastProvider>
-            <SmoothScrollProvider>
-              <TopProgressBar />
-              {children}
-            </SmoothScrollProvider>
-          </ToastProvider>
+          <PreferencesProvider>
+            <ToastProvider>
+              <SmoothScrollProvider>
+                <TopProgressBar />
+                {children}
+              </SmoothScrollProvider>
+            </ToastProvider>
+          </PreferencesProvider>
         </ThemeProvider>
       </body>
     </html>

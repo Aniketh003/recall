@@ -1,7 +1,11 @@
 import { notFound } from "next/navigation";
 import { DeckDetailView } from "@/components/DeckDetailView";
 import { isAuthEnabled } from "@/lib/auth";
-import { getDeckWithCards, listDeckSummaries } from "@/lib/queries";
+import {
+  getDeckWithCards,
+  getStatsSummary,
+  listDeckSummaries,
+} from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +22,10 @@ export default async function DeckPage({
     notFound();
   }
 
-  const [detail, allDecks] = await Promise.all([
+  const [detail, allDecks, stats] = await Promise.all([
     getDeckWithCards(id),
     listDeckSummaries(),
+    getStatsSummary(),
   ]);
 
   if (!detail) {
@@ -32,6 +37,8 @@ export default async function DeckPage({
       initialDeck={detail.deck}
       initialCards={detail.cards}
       allDecks={allDecks}
+      streakDays={stats.streakDays}
+      reviewedToday={stats.reviewedToday}
       authEnabled={isAuthEnabled()}
     />
   );

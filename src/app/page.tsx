@@ -1,17 +1,17 @@
+import { Database } from "lucide-react";
 import { DeckDashboard } from "@/components/DeckDashboard";
 import { isAuthEnabled } from "@/lib/auth";
 import { isMongoConfigured } from "@/lib/db";
 import { getStatsSummary, listDeckSummaries } from "@/lib/queries";
-import { Database } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 function MongoSetupScreen() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg px-4 py-12 text-ink">
-      <div className="w-full max-w-lg rounded-3xl border border-border bg-surface p-7 shadow-2xl sm:p-9">
-        <div className="mb-5 flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+      <div className="card-surface-highlight w-full max-w-lg rounded-2xl border border-border bg-surface p-7 sm:p-9">
+        <div className="mb-6 flex items-center gap-3.5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface-elevated text-accent">
             <Database className="h-5 w-5" />
           </span>
           <div>
@@ -19,7 +19,7 @@ function MongoSetupScreen() {
               Connect MongoDB Atlas
             </h1>
             <p className="text-xs text-ink-secondary">
-              One quick environment variable to sync decks across Mac and phone.
+              Configure one environment variable to sync decks across devices.
             </p>
           </div>
         </div>
@@ -77,21 +77,35 @@ function MongoSetupScreen() {
   );
 }
 
-export default async function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ action?: string }>;
+}) {
   if (!isMongoConfigured()) {
     return <MongoSetupScreen />;
   }
 
-  const [decks, stats] = await Promise.all([
+  const [decks, stats, sp] = await Promise.all([
     listDeckSummaries(),
     getStatsSummary(),
+    searchParams,
   ]);
+
+  const initialAction =
+    sp.action === "mix" ||
+    sp.action === "import" ||
+    sp.action === "ai" ||
+    sp.action === "new"
+      ? sp.action
+      : undefined;
 
   return (
     <DeckDashboard
       initialDecks={decks}
       initialStats={stats}
       authEnabled={isAuthEnabled()}
+      initialAction={initialAction}
     />
   );
 }

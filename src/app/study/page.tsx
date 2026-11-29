@@ -44,6 +44,7 @@ export default async function MultiDeckStudyPage({
 
   return (
     <StudySession
+      key={`${deckIds.join(",")}:${mode}:${shuffle ? "1" : "0"}:${limit ?? "all"}`}
       decks={result.decks}
       initialQueue={result.cards}
       allCardsCount={result.totalAvailable}

@@ -1,17 +1,35 @@
 "use client";
 
-import { Eye, EyeOff, ImagePlus, Loader2, Plus } from "lucide-react";
+import { clsx } from "clsx";
+import {
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  Loader2,
+  Plus,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { CardRenderer } from "@/components/CardRenderer";
+import { Button } from "@/components/ui/Button";
+import { Textarea } from "@/components/ui/Input";
 import { compressImageToDataUrl } from "@/lib/image-compress";
 import type { Flashcard } from "@/lib/types";
 
 interface QuickAddBarProps {
   deckId: string;
+  expanded: boolean;
+  onExpandedChange: (next: boolean) => void;
   onCardAdded: (card: Flashcard) => void;
 }
 
-export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
+export function QuickAddBar({
+  deckId,
+  expanded,
+  onExpandedChange,
+  onCardAdded,
+}: QuickAddBarProps) {
   const [front, setFront] = useState("");
   const [back, setBack] = useState("");
   const [tagsText, setTagsText] = useState("");
@@ -42,6 +60,24 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
     } finally {
       setUploadingSide(null);
     }
+  }
+
+  function insertClozeTemplate() {
+    const el = frontRef.current;
+    if (!el) {
+      setFront((prev) => `${prev}${prev ? " " : ""}{{c1::term::hint}}`);
+      return;
+    }
+    const start = el.selectionStart ?? front.length;
+    const end = el.selectionEnd ?? front.length;
+    const selected = front.slice(start, end).trim();
+    const snippet = selected ? `{{c1::${selected}}}` : "{{c1::answer::hint}}";
+    const next = `${front.slice(0, start)}${snippet}${front.slice(end)}`;
+    setFront(next);
+    setShowPreview(true);
+    window.requestAnimationFrame(() => {
+      el.focus();
+    });
   }
 
   async function handlePaste(
@@ -106,35 +142,76 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
     }
   }
 
+  if (!expanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          onExpandedChange(true);
+          window.requestAnimationFrame(() => frontRef.current?.focus());
+        }}
+        className="flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-border-strong bg-surface/70 px-4 py-3 text-left transition-colors hover:border-accent/60 hover:bg-surface"
+      >
+        <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent/15 text-accent">
+            <Plus className="h-3.5 w-3.5" />
+          </span>
+          <span>Add a new flashcard to this deck</span>
+        </span>
+        <span className="flex items-center gap-2 text-xs text-ink-tertiary">
+          <kbd className="hidden rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+            N
+          </kbd>
+          <ChevronDown className="h-4 w-4" />
+        </span>
+      </button>
+    );
+  }
+
   return (
-    <section className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+    <section className="rounded-xl border border-border bg-surface p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
             Quick Add Card
           </span>
           <span className="hidden font-mono text-[10px] text-ink-tertiary sm:inline">
-            Markdown · {"{{cloze}}"} · Paste/upload diagrams · $LaTeX$
+            Markdown · {"{{c1::cloze}}"} · Paste diagrams · $LaTeX$
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowPreview((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1 text-xs text-ink-secondary transition-colors hover:text-ink"
-        >
-          {showPreview ? (
-            <>
-              <EyeOff className="h-3.5 w-3.5" />
-              Hide Preview
-            </>
-          ) : (
-            <>
-              <Eye className="h-3.5 w-3.5" />
-              Live Preview
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={insertClozeTemplate}
+            title="Wrap selection or insert cloze blank"
+          >
+            {"{{c1::cloze}}"}
+          </Button>
+          <Button
+            variant="secondary"
+            size="xs"
+            leftIcon={
+              showPreview ? (
+                <EyeOff className="h-3 w-3" />
+              ) : (
+                <Eye className="h-3 w-3" />
+              )
+            }
+            onClick={() => setShowPreview((v) => !v)}
+          >
+            {showPreview ? "Hide Preview" : "Preview"}
+          </Button>
+          <button
+            type="button"
+            onClick={() => onExpandedChange(false)}
+            className="rounded-md p-1 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
+            aria-label="Collapse quick add"
+          >
+            <ChevronUp className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -144,7 +221,11 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
               Front
             </label>
             <label className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink">
-              <ImagePlus className="h-3 w-3" />
+              {uploadingSide === "front" ? (
+                <Loader2 className="h-3 w-3 animate-spin text-accent" />
+              ) : (
+                <ImagePlus className="h-3 w-3" />
+              )}
               <span>
                 {uploadingSide === "front" ? "Compressing..." : "Diagram"}
               </span>
@@ -160,7 +241,7 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
               />
             </label>
           </div>
-          <textarea
+          <Textarea
             ref={frontRef}
             rows={3}
             value={front}
@@ -168,10 +249,9 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
             onKeyDown={handleKeyDown}
             onPaste={(e) => void handlePaste("front", e)}
             placeholder="Question, clinical vignette, {{c1::cloze}}, or paste an image..."
-            className="w-full rounded-xl border border-border bg-bg p-3 text-sm text-ink outline-hidden transition-colors focus:border-accent"
           />
           {showPreview && front.trim() && (
-            <div className="mt-2 rounded-xl border border-border bg-bg/60 p-3">
+            <div className="mt-2 rounded-lg border border-border bg-bg/60 p-3">
               <CardRenderer content={front} side="front" compact />
             </div>
           )}
@@ -183,7 +263,11 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
               Back
             </label>
             <label className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink">
-              <ImagePlus className="h-3 w-3" />
+              {uploadingSide === "back" ? (
+                <Loader2 className="h-3 w-3 animate-spin text-accent" />
+              ) : (
+                <ImagePlus className="h-3 w-3" />
+              )}
               <span>
                 {uploadingSide === "back" ? "Compressing..." : "Diagram"}
               </span>
@@ -199,17 +283,16 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
               />
             </label>
           </div>
-          <textarea
+          <Textarea
             rows={3}
             value={back}
             onChange={(e) => setBack(e.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={(e) => void handlePaste("back", e)}
             placeholder="Answer, mechanism, structural notes, or paste diagram..."
-            className="w-full rounded-xl border border-border bg-bg p-3 text-sm text-ink outline-hidden transition-colors focus:border-accent"
           />
           {showPreview && back.trim() && (
-            <div className="mt-2 rounded-xl border border-border bg-bg/60 p-3">
+            <div className="mt-2 rounded-lg border border-border bg-bg/60 p-3">
               <CardRenderer content={back} side="back" compact />
             </div>
           )}
@@ -223,25 +306,24 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
           onChange={(e) => setTagsText(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Optional tags (e.g. cardiology, anatomy, concrete)"
-          className="w-full flex-1 rounded-xl border border-border bg-bg px-3 py-2 text-xs text-ink outline-hidden transition-colors focus:border-accent"
+          className={clsx(
+            "w-full flex-1 rounded-lg border border-border bg-bg px-3 py-2 text-xs text-ink outline-hidden transition-colors placeholder:text-ink-tertiary focus:border-accent"
+          )}
         />
 
-        <button
-          type="button"
-          disabled={saving || !front.trim() || !back.trim()}
+        <Button
+          variant="accent"
+          size="md"
+          loading={saving}
+          disabled={!front.trim() || !back.trim()}
+          leftIcon={<Plus className="h-3.5 w-3.5" />}
           onClick={handleAdd}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
         >
-          {saving ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Plus className="h-3.5 w-3.5" />
-          )}
           <span>{saving ? "Adding..." : "Add Card"}</span>
-          <kbd className="hidden rounded border border-white/25 bg-white/15 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+          <kbd className="hidden rounded border border-white/25 bg-white/15 px-1.5 py-0.2 font-mono text-[10px] sm:inline">
             ⌘↵
           </kbd>
-        </button>
+        </Button>
       </div>
 
       {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}

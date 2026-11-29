@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Lock } from "lucide-react";
+import { ArrowRight, Loader2, Lock } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { emitNavStart } from "@/lib/nav-events";
@@ -42,15 +42,16 @@ function UnlockForm() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg px-4 text-ink">
-      <div className="w-full max-w-sm rounded-3xl border border-border bg-surface p-7 shadow-2xl">
-        <div className="mb-5 flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/15 text-accent">
-            <Lock className="h-4 w-4" />
+      <div className="card-surface-highlight w-full max-w-sm rounded-2xl border border-border bg-surface p-7 sm:p-8">
+        <div className="mb-6 flex items-center gap-3.5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-border-strong bg-surface-elevated font-serif text-xl italic text-accent">
+            R
           </span>
           <div>
             <h1 className="font-serif text-2xl tracking-tight">Recall</h1>
-            <p className="text-xs text-ink-secondary">
-              Enter your passcode to continue
+            <p className="flex items-center gap-1.5 text-xs text-ink-secondary">
+              <Lock className="h-3 w-3 text-ink-tertiary" />
+              <span>Enter workspace passcode</span>
             </p>
           </div>
         </div>
@@ -62,7 +63,7 @@ function UnlockForm() {
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
             placeholder="Passcode"
-            className="w-full rounded-xl border border-border bg-bg px-3.5 py-2.5 text-sm text-ink outline-hidden transition-colors focus:border-accent"
+            className="w-full rounded-lg border border-border bg-bg px-3.5 py-2.5 text-sm text-ink outline-hidden transition-colors placeholder:text-ink-tertiary focus:border-accent"
           />
 
           {error && (
@@ -74,10 +75,14 @@ function UnlockForm() {
           <button
             type="submit"
             disabled={submitting || !passcode}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent-strong text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-92 disabled:opacity-45"
           >
-            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {submitting ? "Unlocking..." : "Unlock Recall"}
+            {submitting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ArrowRight className="h-3.5 w-3.5" />
+            )}
+            <span>{submitting ? "Unlocking..." : "Unlock Recall"}</span>
           </button>
         </form>
       </div>

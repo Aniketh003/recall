@@ -1,10 +1,12 @@
 "use client";
 
-import { Loader2, X } from "lucide-react";
+import { clsx } from "clsx";
 import { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { Input, Textarea } from "@/components/ui/Input";
 import { ACCENT_LIST, ACCENT_META } from "@/lib/accents";
 import type { DeckAccent, DeckSummary } from "@/lib/types";
-import { clsx } from "clsx";
 
 interface DeckModalProps {
   open: boolean;
@@ -79,10 +81,7 @@ function DeckModalInner({
       }
 
       const mergedDeck: DeckSummary = initialDeck
-        ? {
-            ...initialDeck,
-            ...data.deck,
-          }
+        ? { ...initialDeck, ...data.deck }
         : data.deck;
 
       onSaved(mergedDeck);
@@ -95,136 +94,121 @@ function DeckModalInner({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md rounded-t-3xl border border-border bg-surface p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-6"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border pb-4">
-          <h2 className="font-serif text-2xl tracking-tight">
-            {initialDeck ? "Edit Deck" : "New Deck"}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink"
-            aria-label="Close modal"
+    <Dialog
+      open
+      onClose={onClose}
+      size="md"
+      title={initialDeck ? "Edit Deck" : "New Deck"}
+      description={
+        initialDeck
+          ? "Update deck title, accent color, and daily new-card allowance."
+          : "Organize cards into a dedicated subject deck."
+      }
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="secondary" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="deck-modal-form"
+            variant="accent"
+            size="sm"
+            loading={saving}
           >
-            <X className="h-4 w-4" />
-          </button>
+            {saving
+              ? "Saving..."
+              : initialDeck
+                ? "Save Changes"
+                : "Create Deck"}
+          </Button>
+        </div>
+      }
+    >
+      <form id="deck-modal-form" onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+            Deck Name
+          </label>
+          <Input
+            type="text"
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. System Design, Pharmacology"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <div>
+          <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+            Description
+          </label>
+          <Textarea
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Optional short note on what this deck covers"
+            className="resize-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-              Deck Name
+            <label className="mb-2 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+              Accent
             </label>
-            <input
-              type="text"
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. System Design, Japanese Core 2k"
-              className="w-full rounded-xl border border-border bg-bg px-3.5 py-2.5 text-sm text-ink outline-hidden transition-colors focus:border-accent"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-              Description
-            </label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional short note on what this deck covers"
-              className="w-full resize-none rounded-xl border border-border bg-bg px-3.5 py-2.5 text-sm text-ink outline-hidden transition-colors focus:border-accent"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-2 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-                Accent
-              </label>
-              <div className="flex items-center gap-2">
-                {ACCENT_LIST.map((key) => {
-                  const meta = ACCENT_META[key];
-                  const selected = accent === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setAccent(key)}
-                      title={meta.label}
-                      className={clsx(
-                        "flex h-7 w-7 items-center justify-center rounded-full border transition-transform",
-                        selected
-                          ? "scale-110 border-ink ring-2 ring-offset-2 ring-offset-surface " +
-                              meta.ring
-                          : "border-border hover:scale-105"
-                      )}
-                    >
-                      <span
-                        className={clsx("h-3.5 w-3.5 rounded-full", meta.dot)}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-                New Cards / Day
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={500}
-                value={dailyNewLimit}
-                onChange={(e) =>
-                  setDailyNewLimit(
-                    Math.min(500, Math.max(1, Number(e.target.value) || 20))
-                  )
-                }
-                className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-ink outline-hidden transition-colors focus:border-accent"
-              />
+            <div className="flex items-center gap-2">
+              {ACCENT_LIST.map((key) => {
+                const meta = ACCENT_META[key];
+                const selected = accent === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setAccent(key)}
+                    title={meta.label}
+                    aria-label={meta.label}
+                    className={clsx(
+                      "flex h-7 w-7 items-center justify-center rounded-full border transition-transform",
+                      selected
+                        ? "scale-110 border-ink ring-2 ring-offset-2 ring-offset-surface " +
+                            meta.ring
+                        : "border-border hover:scale-105"
+                    )}
+                  >
+                    <span
+                      className={clsx("h-3.5 w-3.5 rounded-full", meta.dot)}
+                    />
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {error && (
-            <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
-              {error}
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-border px-4 py-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-            >
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {saving
-                ? "Saving..."
-                : initialDeck
-                  ? "Save Changes"
-                  : "Create Deck"}
-            </button>
+          <div>
+            <label className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+              New Cards / Day
+            </label>
+            <Input
+              type="number"
+              min={1}
+              max={500}
+              value={dailyNewLimit}
+              onChange={(e) =>
+                setDailyNewLimit(
+                  Math.min(500, Math.max(1, Number(e.target.value) || 20))
+                )
+              }
+            />
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+
+        {error && (
+          <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+            {error}
+          </p>
+        )}
+      </form>
+    </Dialog>
   );
 }

@@ -1,27 +1,47 @@
 "use client";
 
+import { clsx } from "clsx";
 import {
   ArrowLeft,
   CheckCircle2,
+  HelpCircle,
   Layers,
   Loader2,
+  Moon,
   Pencil,
   RotateCcw,
   Shuffle,
   Sparkles,
+  Sun,
 } from "lucide-react";
+import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { CardEditModal } from "@/components/CardEditModal";
 import type { CardTextSize } from "@/components/CardRenderer";
 import { FlipCard } from "@/components/FlipCard";
+import { usePreferences } from "@/components/PreferencesProvider";
+import { Badge } from "@/components/ui/Badge";
+import { Dialog } from "@/components/ui/Dialog";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { ACCENT_META } from "@/lib/accents";
-import { previewIntervals } from "@/lib/fsrs";
+import { getCardStateLabel, previewIntervals } from "@/lib/fsrs";
 import { emitNavStart } from "@/lib/nav-events";
 import { shuffleArray } from "@/lib/shuffle";
-import type { DeckAccent, DeckSummary, Flashcard, ReviewRating } from "@/lib/types";
-import { clsx } from "clsx";
+import type {
+  DeckAccent,
+  DeckSummary,
+  Flashcard,
+  ReviewRating,
+} from "@/lib/types";
 
 interface StudySessionProps {
   deck?: DeckSummary;
@@ -33,7 +53,8 @@ interface StudySessionProps {
   isShuffled?: boolean;
 }
 
-const TEXT_SIZE_STORAGE_KEY = "recall_study_text_size";
+const emptySubscribe = () => () => {};
+
 const NEXT_SIZE: Record<CardTextSize, CardTextSize> = {
   md: "lg",
   lg: "sm",
@@ -61,6 +82,14 @@ export function StudySession({
   isShuffled = false,
 }: StudySessionProps) {
   const router = useRouter();
+  const { resolvedTheme, setTheme } = useTheme();
+  const { preferences, updatePreferences } = usePreferences();
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+
   const activeDecks = useMemo(
     () => decks ?? (deck ? [deck] : []),
     [deck, decks]
@@ -92,16 +121,12 @@ export function StudySession({
   const [reviewedCount, setReviewedCount] = useState(0);
   const [passedCount, setPassedCount] = useState(0);
   const [editingCard, setEditingCard] = useState<Flashcard | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [syncingCount, setSyncingCount] = useState(0);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [sessionStartMs, setSessionStartMs] = useState(() => Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
   const [shuffledBadge, setShuffledBadge] = useState(isShuffled);
-  const [textSize, setTextSize] = useState<CardTextSize>(() => {
-    if (typeof window === "undefined") return "md";
-    const saved = window.localStorage.getItem(TEXT_SIZE_STORAGE_KEY);
-    return saved === "sm" || saved === "lg" ? saved : "md";
-  });
   const cardShownAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -117,6 +142,11 @@ export function StudySession({
     return previewIntervals(currentCard, new Date());
   }, [currentCard]);
 
+  const currentCardStateLabel = useMemo(() => {
+    if (!currentCard) return undefined;
+    return getCardStateLabel(currentCard).label;
+  }, [currentCard]);
+
   const totalSessionEstimate = reviewedCount + queue.length;
   const progressPct =
     totalSessionEstimate > 0
@@ -124,13 +154,8 @@ export function StudySession({
       : 100;
 
   function handleCycleTextSize() {
-    setTextSize((prev) => {
-      const next = NEXT_SIZE[prev];
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(TEXT_SIZE_STORAGE_KEY, next);
-      }
-      return next;
-    });
+    const next = NEXT_SIZE[preferences.textSize];
+    updatePreferences({ textSize: next });
   }
 
   const syncReview = useCallback(
@@ -230,7 +255,13 @@ export function StudySession({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (editingCard || isEditableElement(e.target)) return;
+      if (editingCard || shortcutsOpen || isEditableElement(e.target)) return;
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
 
       if (e.key === "Escape") {
         e.preventDefault();
@@ -294,6 +325,7 @@ export function StudySession({
     handleShuffleRemaining,
     mode,
     router,
+    shortcutsOpen,
   ]);
 
   const accuracyPct =
@@ -301,35 +333,45 @@ export function StudySession({
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-bg text-ink">
-      {/* Thin Top Progress Hairline */}
-      <div className="h-1 w-full bg-surface-elevated">
+      {/* Ultra-thin Top Session Progress Bar */}
+      <div className="h-[3px] w-full bg-surface-elevated">
         <div
           className="h-full bg-accent transition-all duration-300"
           style={{ width: `${progressPct}%` }}
         />
       </div>
 
-      {/* Minimal Header */}
+      {/* Focused Top Bar */}
       <header className="mx-auto flex w-full max-w-4xl items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-4">
-        <Link
-          href={backHref}
-          className="inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{headerTitle}</span>
-        </Link>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Link
+            href={backHref}
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{headerTitle}</span>
+            {preferences.showShortcutHints && (
+              <kbd className="hidden rounded border border-border bg-surface px-1 py-0.2 font-mono text-[10px] text-ink-tertiary sm:inline">
+                Esc
+              </kbd>
+            )}
+          </Link>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="hidden whitespace-nowrap rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary md:inline-flex">
+          <Badge
+            variant={mode === "cram" ? "warning" : "accent"}
+            className="hidden md:inline-flex"
+          >
             {mode === "cram"
               ? shuffledBadge
                 ? "Mixed Cram"
-                : "Cram Mode"
+                : "Cram"
               : shuffledBadge
                 ? "Mixed FSRS"
-                : "FSRS Review"}
-          </span>
+                : "FSRS"}
+          </Badge>
+        </div>
 
+        <div className="flex shrink-0 items-center gap-1.5">
           {syncingCount > 0 && (
             <span
               className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[10px] text-accent"
@@ -341,56 +383,93 @@ export function StudySession({
           )}
 
           {currentCard && (
-            <span className="whitespace-nowrap rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-ink-secondary tabular-nums">
-              {queue.length} left
+            <span className="whitespace-nowrap rounded-lg border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-ink-secondary tabular-nums">
+              {reviewedCount + 1} / {totalSessionEstimate}
+              <span className="hidden text-ink-tertiary sm:inline">
+                {" "}
+                · {queue.length} left
+              </span>
             </span>
           )}
 
           {currentCard && (
-            <button
-              type="button"
-              onClick={handleCycleTextSize}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface font-mono text-xs font-medium text-ink-secondary transition-colors hover:text-ink sm:w-auto sm:px-2.5"
-              title={`Card text size: ${textSize.toUpperCase()}`}
-              aria-label="Cycle card text size"
-            >
-              <span>A</span>
-              <span className="ml-0.5 hidden text-[10px] uppercase text-ink-tertiary sm:inline">
-                {textSize}
-              </span>
-            </button>
+            <Tooltip content="Cycle card text size">
+              <button
+                type="button"
+                onClick={handleCycleTextSize}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface font-mono text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink sm:w-auto sm:px-2.5"
+                aria-label="Cycle card text size"
+              >
+                <span>A</span>
+                <span className="ml-0.5 hidden text-[10px] uppercase text-ink-tertiary sm:inline">
+                  {preferences.textSize}
+                </span>
+              </button>
+            </Tooltip>
           )}
 
           {currentCard && queue.length > 1 && (
-            <button
-              type="button"
-              onClick={handleShuffleRemaining}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-xs text-ink-secondary transition-colors hover:text-ink sm:w-auto sm:gap-1 sm:px-2.5"
-              title="Shuffle remaining cards (S)"
-              aria-label="Shuffle remaining cards"
-            >
-              <Shuffle className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Shuffle</span>
-            </button>
+            <Tooltip content="Shuffle remaining cards" shortcut="S">
+              <button
+                type="button"
+                onClick={handleShuffleRemaining}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                aria-label="Shuffle remaining cards"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
           )}
 
           {currentCard && (
+            <Tooltip content="Edit card" shortcut="E">
+              <button
+                type="button"
+                onClick={() => setEditingCard(currentCard)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                aria-label="Edit card"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          )}
+
+          <Tooltip content="Keyboard shortcuts" shortcut="?">
             <button
               type="button"
-              onClick={() => setEditingCard(currentCard)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-xs text-ink-secondary transition-colors hover:text-ink sm:w-auto sm:gap-1 sm:px-2.5"
-              title="Edit card (E)"
-              aria-label="Edit card"
+              onClick={() => setShortcutsOpen(true)}
+              className="hidden h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink sm:inline-flex"
+              aria-label="Keyboard shortcuts"
             >
-              <Pencil className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Edit</span>
+              <HelpCircle className="h-3.5 w-3.5" />
             </button>
-          )}
+          </Tooltip>
+
+          <Tooltip content="Switch theme">
+            <button
+              type="button"
+              onClick={() =>
+                setTheme(resolvedTheme === "dark" ? "light" : "dark")
+              }
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+              aria-label="Toggle theme"
+            >
+              {mounted ? (
+                resolvedTheme === "dark" ? (
+                  <Sun className="h-3.5 w-3.5" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5" />
+                )
+              ) : (
+                <span className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </Tooltip>
         </div>
       </header>
 
       {syncError && (
-        <div className="mx-auto mb-2 max-w-md rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-center text-xs text-amber-400">
+        <div className="mx-auto mb-2 max-w-md rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-center text-xs text-amber-500 dark:text-amber-300">
           {syncError}
         </div>
       )}
@@ -404,14 +483,18 @@ export function StudySession({
               back={currentCard.back}
               tags={currentCard.tags}
               flipped={flipped}
-              textSize={textSize}
+              textSize={preferences.textSize}
+              showQuestionRecap={preferences.showQuestionRecap}
+              showShortcutHints={preferences.showShortcutHints}
+              reduceFlipMotion={preferences.reduceFlipMotion}
+              cardStateLabel={currentCardStateLabel}
               sourceDeck={isMultiDeck ? deckMap[currentCard.deckId] : undefined}
               onFlip={() => setFlipped((v) => !v)}
             />
           </div>
         ) : (
-          <div className="w-full max-w-lg rounded-3xl border border-border bg-surface p-7 text-center shadow-xl sm:p-10">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+          <div className="card-surface-highlight w-full max-w-lg rounded-2xl border border-border bg-surface p-7 text-center sm:p-10">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/12 text-emerald-500 dark:text-emerald-400">
               {reviewedCount > 0 ? (
                 <CheckCircle2 className="h-6 w-6" />
               ) : (
@@ -450,32 +533,38 @@ export function StudySession({
             )}
 
             {reviewedCount > 0 && (
-              <div className="mt-6 grid grid-cols-3 gap-2 rounded-2xl border border-border bg-bg p-3">
+              <div className="mt-6 grid grid-cols-3 gap-2 rounded-xl border border-border bg-bg p-3.5">
                 <div>
                   <div className="font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
                     Reviewed
                   </div>
-                  <div className="mt-0.5 font-serif text-2xl">{reviewedCount}</div>
+                  <div className="mt-0.5 font-serif text-2xl tabular-nums">
+                    {reviewedCount}
+                  </div>
                 </div>
                 <div>
                   <div className="font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
                     Retention
                   </div>
-                  <div className="mt-0.5 font-serif text-2xl">{accuracyPct}%</div>
+                  <div className="mt-0.5 font-serif text-2xl tabular-nums">
+                    {accuracyPct}%
+                  </div>
                 </div>
                 <div>
                   <div className="font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
                     Time
                   </div>
-                  <div className="mt-0.5 font-serif text-2xl">{elapsedSec}s</div>
+                  <div className="mt-0.5 font-serif text-2xl tabular-nums">
+                    {elapsedSec}s
+                  </div>
                 </div>
               </div>
             )}
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
               <Link
                 href={backHref}
-                className="rounded-xl bg-ink px-4 py-2.5 text-xs font-medium text-bg transition-opacity hover:opacity-90"
+                className="rounded-lg bg-ink px-4 py-2.5 text-xs font-medium text-bg transition-opacity hover:opacity-90"
               >
                 {isMultiDeck ? "Back to Library" : "Back to Deck"}
               </Link>
@@ -484,7 +573,7 @@ export function StudySession({
                 <button
                   type="button"
                   onClick={handleRestartShuffled}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg px-4 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-4 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong"
                 >
                   <Shuffle className="h-3.5 w-3.5" />
                   Shuffle &amp; Study Again
@@ -494,7 +583,7 @@ export function StudySession({
               {!isMultiDeck && allCardsCount > 0 && activeDecks[0] && (
                 <Link
                   href={`/decks/${activeDecks[0].id}/study?mode=cram`}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg px-4 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-4 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong"
                 >
                   <Layers className="h-3.5 w-3.5" />
                   Cram All Cards
@@ -504,7 +593,7 @@ export function StudySession({
               {!isMultiDeck && (
                 <Link
                   href="/"
-                  className="rounded-xl border border-border px-4 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink"
+                  className="rounded-lg border border-border px-4 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink"
                 >
                   All Decks
                 </Link>
@@ -514,20 +603,22 @@ export function StudySession({
         )}
       </main>
 
-      {/* Thumb-Friendly Bottom Dock */}
+      {/* Thumb-Friendly Bottom Review Dock */}
       {currentCard && (
-        <footer className="sticky bottom-0 border-t border-border bg-bg/92 px-3 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-4">
-          <div className="mx-auto max-w-2xl">
+        <footer className="sticky bottom-0 border-t border-border bg-bg/92 px-3 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-6">
+          <div className="mx-auto max-w-[740px]">
             {!flipped ? (
               <button
                 type="button"
                 onClick={() => setFlipped(true)}
-                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-ink py-3.5 text-sm font-medium text-bg shadow-lg transition-opacity hover:opacity-90"
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-ink py-3 text-sm font-medium text-bg shadow-lg transition-opacity hover:opacity-92"
               >
                 <span>Show Answer</span>
-                <kbd className="hidden rounded border border-bg/25 bg-bg/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
-                  Space
-                </kbd>
+                {preferences.showShortcutHints && (
+                  <kbd className="hidden rounded border border-bg/25 bg-bg/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
+                    Space
+                  </kbd>
+                )}
               </button>
             ) : mode === "cram" ? (
               <div className="grid grid-cols-2 gap-2.5">
@@ -540,7 +631,7 @@ export function StudySession({
                     });
                     setFlipped(false);
                   }}
-                  className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface py-3 text-xs font-medium text-ink transition-colors hover:bg-surface-hover sm:text-sm"
+                  className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-xl border border-border bg-surface py-3 text-xs font-medium text-ink transition-colors hover:bg-surface-hover sm:text-sm"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Practice Again
@@ -548,9 +639,14 @@ export function StudySession({
                 <button
                   type="button"
                   onClick={handleCramNext}
-                  className="min-h-[52px] rounded-2xl bg-accent py-3 text-xs font-medium text-white transition-opacity hover:opacity-90 sm:text-sm"
+                  className="flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-accent-strong py-3 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-92 sm:text-sm"
                 >
-                  Got It · Next
+                  <span>Got It · Next</span>
+                  {preferences.showShortcutHints && (
+                    <kbd className="hidden rounded border border-white/25 bg-white/15 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+                      ↵
+                    </kbd>
+                  )}
                 </button>
               </div>
             ) : (
@@ -561,25 +657,25 @@ export function StudySession({
                       rating: 1 as ReviewRating,
                       label: "Again",
                       interval: intervals?.again ?? "1m",
-                      tone: "border-rose-500/35 bg-rose-500/10 text-rose-500 dark:text-rose-300 hover:bg-rose-500/20",
+                      tone: "border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-300 hover:bg-rose-500/18",
                     },
                     {
                       rating: 2 as ReviewRating,
                       label: "Hard",
                       interval: intervals?.hard ?? "10m",
-                      tone: "border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-300 hover:bg-amber-500/20",
+                      tone: "border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-300 hover:bg-amber-500/18",
                     },
                     {
                       rating: 3 as ReviewRating,
                       label: "Good",
                       interval: intervals?.good ?? "1d",
-                      tone: "border-indigo-500/35 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20",
+                      tone: "border-accent/55 bg-accent/18 text-ink ring-1 ring-accent/25 hover:bg-accent/25",
                     },
                     {
                       rating: 4 as ReviewRating,
                       label: "Easy",
                       interval: intervals?.easy ?? "4d",
-                      tone: "border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20",
+                      tone: "border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/18",
                     },
                   ] as const
                 ).map((btn) => (
@@ -588,19 +684,26 @@ export function StudySession({
                     type="button"
                     onClick={() => handleRate(btn.rating)}
                     className={clsx(
-                      "flex min-h-[54px] flex-col items-center justify-center rounded-2xl border px-1.5 py-2 transition-colors sm:px-2",
+                      "flex min-h-[56px] flex-col items-center justify-center rounded-xl border px-1.5 py-2 transition-colors sm:min-h-[58px] sm:px-2",
                       btn.tone
                     )}
                   >
                     <span className="whitespace-nowrap text-xs font-semibold sm:text-sm">
                       {btn.label}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1 whitespace-nowrap font-mono text-[10px] opacity-85">
-                      <span>{btn.interval}</span>
-                      <span className="hidden opacity-60 sm:inline">
-                        · {btn.rating}
+                    {(preferences.showIntervals ||
+                      preferences.showShortcutHints) && (
+                      <span className="mt-0.5 flex items-center gap-1 whitespace-nowrap font-mono text-[10px] opacity-85 tabular-nums">
+                        {preferences.showIntervals && (
+                          <span>{btn.interval}</span>
+                        )}
+                        {preferences.showShortcutHints && (
+                          <span className="hidden opacity-65 sm:inline">
+                            {preferences.showIntervals ? `· ${btn.rating}` : btn.rating}
+                          </span>
+                        )}
                       </span>
-                    </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -618,6 +721,36 @@ export function StudySession({
           );
         }}
       />
+
+      <Dialog
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        size="sm"
+        title="Study Shortcuts"
+        description="Keyboard-first controls for rapid active recall."
+      >
+        <div className="divide-y divide-border text-xs">
+          {[
+            { key: "Space", desc: "Flip card (Front / Answer)" },
+            { key: "1 / 2 / 3 / 4", desc: "Rate Again, Hard, Good, Easy" },
+            { key: "Enter / →", desc: "Next card in Cram mode" },
+            { key: "E", desc: "Quick-edit current card" },
+            { key: "S", desc: "Shuffle remaining cards" },
+            { key: "?", desc: "Open shortcuts guide" },
+            { key: "Esc", desc: "Exit study session" },
+          ].map((row) => (
+            <div
+              key={row.key}
+              className="flex items-center justify-between gap-4 py-2.5"
+            >
+              <span className="text-ink-secondary">{row.desc}</span>
+              <kbd className="rounded border border-border bg-surface-elevated px-2 py-0.5 font-mono text-[11px] text-ink">
+                {row.key}
+              </kbd>
+            </div>
+          ))}
+        </div>
+      </Dialog>
     </div>
   );
 }
