@@ -1,0 +1,38 @@
+import { notFound } from "next/navigation";
+import { StudySession } from "@/components/StudySession";
+import { getDeckWithCards } from "@/lib/queries";
+
+export const dynamic = "force-dynamic";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function StudyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ mode?: string }>;
+}) {
+  const { id } = await params;
+  if (!UUID_REGEX.test(id)) {
+    notFound();
+  }
+
+  const sp = await searchParams;
+  const mode = sp.mode === "cram" ? "cram" : "study";
+
+  const detail = await getDeckWithCards(id, { mode });
+  if (!detail) {
+    notFound();
+  }
+
+  return (
+    <StudySession
+      deck={detail.deck}
+      initialQueue={detail.cards}
+      allCardsCount={detail.deck.totalCards}
+      mode={mode}
+    />
+  );
+}

@@ -1,0 +1,276 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f8f7f4;
+  --surface: #ffffff;
+  --surface-elevated: #f1efe9;
+  --surface-hover: #eae6dd;
+  --border: #e4e0d6;
+  --border-strong: #cfc9bc;
+  --text-primary: #17171a;
+  --text-secondary: #5c5b63;
+  --text-tertiary: #8a8891;
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --code-bg: #f3f1eb;
+}
+
+.dark {
+  --bg: #0c0c0e;
+  --surface: #141417;
+  --surface-elevated: #1b1b20;
+  --surface-hover: #222229;
+  --border: #26262c;
+  --border-strong: #363640;
+  --text-primary: #f4f3ef;
+  --text-secondary: #9c9aa4;
+  --text-tertiary: #66656f;
+  --accent: #818cf8;
+  --accent-soft: rgba(129, 140, 248, 0.14);
+  --code-bg: #101014;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-hover: var(--surface-hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-tertiary: var(--text-tertiary);
+  --color-accent: var(--accent);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+/* Tactile 3D Flashcard Flip */
+.perspective-stage {
+  perspective: 1400px;
+}
+
+.flip-card-inner {
+  transform-style: preserve-3d;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flip-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-card-inner {
+    transition: none;
+  }
+}
+
+/* Flashcard Markdown / Code / Math Typography */
+.card-markdown {
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.card-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.card-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.card-markdown p {
+  margin: 0.65em 0;
+}
+
+.card-markdown strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.card-markdown ul,
+.card-markdown ol {
+  margin: 0.6em 0;
+  padding-left: 1.35em;
+}
+
+.card-markdown ul {
+  list-style-type: disc;
+}
+
+.card-markdown ol {
+  list-style-type: decimal;
+}
+
+.card-markdown li {
+  margin: 0.28em 0;
+}
+
+.card-markdown blockquote {
+  margin: 0.75em 0;
+  padding-left: 0.9em;
+  border-left: 2px solid var(--accent);
+  color: var(--text-secondary);
+}
+
+.card-markdown h1,
+.card-markdown h2,
+.card-markdown h3 {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  line-height: 1.25;
+  margin: 0.8em 0 0.4em;
+}
+
+.card-markdown h1 {
+  font-size: 1.65rem;
+}
+
+.card-markdown h2 {
+  font-size: 1.35rem;
+}
+
+.card-markdown h3 {
+  font-size: 1.15rem;
+}
+
+.card-markdown code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.14em 0.38em;
+  border-radius: 5px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+
+.card-markdown pre {
+  margin: 0.85em 0;
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background-color: var(--code-bg);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.card-markdown pre code {
+  background: transparent;
+  padding: 0;
+  border: 0;
+}
+
+.card-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75em 0;
+  font-size: 0.9rem;
+}
+
+.card-markdown th,
+.card-markdown td {
+  border: 1px solid var(--border);
+  padding: 0.42rem 0.65rem;
+  text-align: left;
+}
+
+.card-markdown th {
+  background-color: var(--surface-elevated);
+  font-weight: 600;
+}
+
+.card-markdown .katex-display {
+  margin: 0.8em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+/* Highlight.js tokens (light & dark) */
+.hljs {
+  color: var(--text-primary);
+}
+.hljs-comment,
+.hljs-quote {
+  color: #6e7781;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst {
+  color: #cf222e;
+}
+.dark .hljs-keyword,
+.dark .hljs-selector-tag,
+.dark .hljs-subst {
+  color: #f472b6;
+}
+.hljs-string,
+.hljs-doctag {
+  color: #0a3069;
+}
+.dark .hljs-string,
+.dark .hljs-doctag {
+  color: #86efac;
+}
+.hljs-title,
+.hljs-section,
+.hljs-selector-id {
+  color: #8250df;
+}
+.dark .hljs-title,
+.dark .hljs-section,
+.dark .hljs-selector-id {
+  color: #93c5fd;
+}
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-template-variable {
+  color: #0550ae;
+}
+.dark .hljs-number,
+.dark .hljs-literal,
+.dark .hljs-variable,
+.dark .hljs-template-variable {
+  color: #fbbf24;
+}
+.hljs-type,
+.hljs-built_in {
+  color: #953800;
+}
+.dark .hljs-type,
+.dark .hljs-built_in {
+  color: #c4b5fd;
+}

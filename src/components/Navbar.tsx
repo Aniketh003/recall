@@ -1,0 +1,148 @@
+"use client";
+
+import {
+  Flame,
+  Lock,
+  Moon,
+  Search,
+  Sparkles,
+  Sun,
+  Upload,
+} from "lucide-react";
+import { useTheme } from "next-themes";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
+
+interface NavbarProps {
+  streakDays?: number;
+  totalDue?: number;
+  authEnabled?: boolean;
+  onOpenImport?: () => void;
+  onOpenAi?: () => void;
+  onOpenCommand?: () => void;
+}
+
+export function Navbar({
+  streakDays = 0,
+  totalDue = 0,
+  authEnabled = false,
+  onOpenImport,
+  onOpenAi,
+  onOpenCommand,
+}: NavbarProps) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const router = useRouter();
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+
+  async function handleLock() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/unlock");
+    router.refresh();
+  }
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-border bg-bg/85 backdrop-blur-md">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-4">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 text-ink transition-opacity hover:opacity-80"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-border-strong bg-surface font-serif text-lg italic leading-none text-accent">
+              R
+            </span>
+            <span className="font-serif text-xl tracking-tight">Recall</span>
+          </Link>
+
+          <div className="hidden items-center gap-2 sm:flex">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+              <Flame className="h-3 w-3 text-amber-400" />
+              {streakDays}d streak
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+              {totalDue} due
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {onOpenCommand && (
+            <button
+              type="button"
+              onClick={onOpenCommand}
+              className="hidden items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink md:inline-flex"
+              aria-label="Open command palette"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Search decks</span>
+              <kbd className="rounded border border-border bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink-tertiary">
+                ⌘K
+              </kbd>
+            </button>
+          )}
+
+          {onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+            >
+              <Upload className="h-3.5 w-3.5 text-ink-secondary" />
+              <span className="hidden sm:inline">Import</span>
+            </button>
+          )}
+
+          {onOpenAi && (
+            <button
+              type="button"
+              onClick={onOpenAi}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-90"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">AI Generate</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() =>
+              setTheme(resolvedTheme === "dark" ? "light" : "dark")
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+            aria-label="Toggle theme"
+          >
+            {mounted ? (
+              resolvedTheme === "dark" ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )
+            ) : (
+              <span className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          {authEnabled && (
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+              title="Lock session"
+              aria-label="Lock session"
+            >
+              <Lock className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
