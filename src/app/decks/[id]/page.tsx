@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { DeckDetailView } from "@/components/DeckDetailView";
 import { isAuthEnabled } from "@/lib/auth";
+import { getServerSessionRole } from "@/lib/auth-server";
 import {
   getDeckWithCards,
   getStatsSummary,
@@ -22,10 +23,11 @@ export default async function DeckPage({
     notFound();
   }
 
-  const [detail, allDecks, stats] = await Promise.all([
+  const [detail, allDecks, stats, sessionRole] = await Promise.all([
     getDeckWithCards(id),
     listDeckSummaries(),
     getStatsSummary(),
+    getServerSessionRole(),
   ]);
 
   if (!detail) {
@@ -40,6 +42,8 @@ export default async function DeckPage({
       streakDays={stats.streakDays}
       reviewedToday={stats.reviewedToday}
       authEnabled={isAuthEnabled()}
+      sessionRole={sessionRole}
+      canUseAi={sessionRole === "owner"}
     />
   );
 }

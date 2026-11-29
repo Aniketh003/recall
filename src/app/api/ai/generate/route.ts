@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getServerSessionRole } from "@/lib/auth-server";
 import {
   generateFlashcardsWithGemini,
   type GenerateMode,
@@ -27,6 +28,14 @@ const JsonGenerateSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const role = await getServerSessionRole();
+  if (role !== "owner") {
+    return NextResponse.json(
+      { error: "AI Studio is disabled for guest sessions." },
+      { status: 403 }
+    );
+  }
+
   try {
     const contentType = request.headers.get("content-type") ?? "";
 

@@ -1,5 +1,6 @@
 import { SettingsView } from "@/components/SettingsView";
 import { isAuthEnabled } from "@/lib/auth";
+import { getServerSessionRole } from "@/lib/auth-server";
 import { isMongoConfigured } from "@/lib/db";
 import { getStatsSummary, listDeckSummaries } from "@/lib/queries";
 import { redirect } from "next/navigation";
@@ -11,9 +12,10 @@ export default async function SettingsPage() {
     redirect("/");
   }
 
-  const [decks, stats] = await Promise.all([
+  const [decks, stats, sessionRole] = await Promise.all([
     listDeckSummaries(),
     getStatsSummary(),
+    getServerSessionRole(),
   ]);
 
   return (
@@ -22,6 +24,8 @@ export default async function SettingsPage() {
       streakDays={stats.streakDays}
       reviewedToday={stats.reviewedToday}
       authEnabled={isAuthEnabled()}
+      sessionRole={sessionRole}
+      canUseAi={sessionRole === "owner"}
     />
   );
 }

@@ -54,7 +54,8 @@ Copy `.env.example` to `.env.local` locally (and configure the same variables in
 | `MONGODB_DB` | Database name (defaults to `recall`) |
 | `GEMINI_API_KEY` | Gemini API key for Topic, Notes, and PDF card generation |
 | `GEMINI_MODEL` | Model name (defaults to `gemini-2.5-flash`) |
-| `APP_PASSCODE` | Optional passcode to lock the app behind `/unlock` |
+| `APP_PASSCODE` | Optional owner passcode to lock the app behind `/unlock` (full access including AI Studio) |
+| `GUEST_PASSCODE` | Optional guest passcode allowing study, deck management, and `.apkg`/text import without AI Studio |
 | `AUTH_SECRET` | Random 32+ byte hex secret for signing session cookies |
 
 Indexes and the `"Welcome to Recall"` starter deck are created automatically on first database connection. Health check endpoint: `GET /api/health`.

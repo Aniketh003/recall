@@ -1,15 +1,21 @@
 export const AUTH_COOKIE_NAME = "recall_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+export type SessionRole = "owner" | "guest";
+
 export function isAuthEnabled(): boolean {
-  return Boolean(process.env.APP_PASSCODE?.trim());
+  return Boolean(
+    process.env.APP_PASSCODE?.trim() || process.env.GUEST_PASSCODE?.trim()
+  );
 }
 
 function getSigningSecret(): string {
   const secret = process.env.AUTH_SECRET?.trim();
   if (secret) return secret;
-  // Derive deterministic fallback from APP_PASSCODE if AUTH_SECRET isn't explicitly set
-  const passcode = process.env.APP_PASSCODE?.trim() ?? "recall-local-dev";
+  const passcode =
+    process.env.APP_PASSCODE?.trim() ||
+    process.env.GUEST_PASSCODE?.trim() ||
+    "recall-local-dev";
   return `recall-hmac-${passcode}`;
 }
 
@@ -18,11 +24,15 @@ function toBase64Url(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 function fromBase64Url(str: string): Uint8Array {
-  const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
+  const padded =
+    str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
   const binary = atob(padded);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -42,9 +52,11 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-export async function createSessionToken(): Promise<string> {
+export async function createSessionToken(
+  role: SessionRole = "owner"
+): Promise<string> {
   const exp = Date.now() + SESSION_TTL_MS;
-  const payload = new TextEncoder().encode(JSON.stringify({ exp }));
+  const payload = new TextEncoder().encode(JSON.stringify({ exp, role }));
   const payloadB64 = toBase64Url(payload);
   const key = await importHmacKey(getSigningSecret());
   const sigBuf = await crypto.subtle.sign(
@@ -56,14 +68,24 @@ export async function createSessionToken(): Promise<string> {
   return `${payloadB64}.${sigB64}`;
 }
 
-export async function verifySessionToken(token: string | undefined): Promise<boolean> {
-  if (!isAuthEnabled()) return true;
-  if (!token) return false;
+export async function getSessionFromToken(
+  token: string | undefined
+): Promise<{ valid: boolean; role: SessionRole }> {
+  if (!isAuthEnabled()) {
+    return { valid: true, role: "owner" };
+  }
+  if (!token) {
+    return { valid: false, role: "guest" };
+  }
 
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) {
+    return { valid: false, role: "guest" };
+  }
   const [payloadB64, sigB64] = parts;
-  if (!payloadB64 || !sigB64) return false;
+  if (!payloadB64 || !sigB64) {
+    return { valid: false, role: "guest" };
+  }
 
   try {
     const key = await importHmacKey(getSigningSecret());
@@ -76,14 +98,33 @@ export async function verifySessionToken(token: string | undefined): Promise<boo
       sigCopy,
       new TextEncoder().encode(payloadB64)
     );
-    if (!valid) return false;
+    if (!valid) {
+      return { valid: false, role: "guest" };
+    }
 
     const payloadJson = new TextDecoder().decode(fromBase64Url(payloadB64));
-    const parsed = JSON.parse(payloadJson) as { exp?: number };
-    return typeof parsed.exp === "number" && parsed.exp > Date.now();
+    const parsed = JSON.parse(payloadJson) as {
+      exp?: number;
+      role?: string;
+    };
+    const notExpired =
+      typeof parsed.exp === "number" && parsed.exp > Date.now();
+    if (!notExpired) {
+      return { valid: false, role: "guest" };
+    }
+
+    const role: SessionRole = parsed.role === "guest" ? "guest" : "owner";
+    return { valid: true, role };
   } catch {
-    return false;
+    return { valid: false, role: "guest" };
   }
+}
+
+export async function verifySessionToken(
+  token: string | undefined
+): Promise<boolean> {
+  const session = await getSessionFromToken(token);
+  return session.valid;
 }
 
 export function constantTimeEqual(a: string, b: string): boolean {

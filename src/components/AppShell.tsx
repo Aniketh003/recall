@@ -28,6 +28,7 @@ import {
 import { CommandPalette } from "@/components/CommandPalette";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { ACCENT_META } from "@/lib/accents";
+import type { SessionRole } from "@/lib/auth";
 import { emitNavStart } from "@/lib/nav-events";
 import type { DeckSummary } from "@/lib/types";
 
@@ -39,6 +40,8 @@ interface AppShellProps {
   streakDays?: number;
   reviewedToday?: number;
   authEnabled?: boolean;
+  sessionRole?: SessionRole;
+  canUseAi?: boolean;
   onNewDeck?: () => void;
   onOpenMix?: () => void;
   onOpenImport?: () => void;
@@ -52,6 +55,8 @@ export function AppShell({
   streakDays = 0,
   reviewedToday,
   authEnabled = false,
+  sessionRole = "owner",
+  canUseAi = true,
   onNewDeck,
   onOpenMix,
   onOpenImport,
@@ -195,14 +200,16 @@ export function AppShell({
             <span>Mix &amp; Shuffle</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => (onOpenAi ? onOpenAi() : navigateAction("ai"))}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover/70 hover:text-ink"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-accent" />
-            <span>AI Studio</span>
-          </button>
+          {canUseAi && (
+            <button
+              type="button"
+              onClick={() => (onOpenAi ? onOpenAi() : navigateAction("ai"))}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover/70 hover:text-ink"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-accent" />
+              <span>AI Studio</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -299,6 +306,15 @@ export function AppShell({
 
         {/* Sidebar Footer */}
         <div className="border-t border-border p-3 space-y-2.5">
+          {sessionRole === "guest" && (
+            <div className="flex items-center justify-between rounded-lg border border-border bg-bg/70 px-3 py-1.5 font-mono text-[10px] text-ink-secondary">
+              <span>Access</span>
+              <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-ink">
+                Guest
+              </span>
+            </div>
+          )}
+
           {reviewedToday !== undefined && (
             <div className="rounded-lg border border-border bg-bg/70 px-3 py-2">
               <div className="flex items-center justify-between font-mono text-[10px] text-ink-secondary tabular-nums">
@@ -432,7 +448,10 @@ export function AppShell({
         {/* Mobile Bottom Navigation */}
         <nav
           aria-label="Mobile navigation"
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+          className={clsx(
+            "fixed inset-x-0 bottom-0 z-30 grid border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden",
+            canUseAi ? "grid-cols-5" : "grid-cols-4"
+          )}
         >
           <Link
             href="/"
@@ -454,14 +473,16 @@ export function AppShell({
             <span>Mix</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => (onOpenAi ? onOpenAi() : navigateAction("ai"))}
-            className="flex min-h-[56px] flex-col items-center justify-center gap-1 text-[10px] font-medium text-accent transition-opacity hover:opacity-85"
-          >
-            <Sparkles className="h-4 w-4" />
-            <span>AI Studio</span>
-          </button>
+          {canUseAi && (
+            <button
+              type="button"
+              onClick={() => (onOpenAi ? onOpenAi() : navigateAction("ai"))}
+              className="flex min-h-[56px] flex-col items-center justify-center gap-1 text-[10px] font-medium text-accent transition-opacity hover:opacity-85"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>AI Studio</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -494,7 +515,7 @@ export function AppShell({
         onNewDeck={onNewDeck}
         onOpenMix={onOpenMix}
         onOpenImport={onOpenImport}
-        onOpenAi={onOpenAi}
+        onOpenAi={canUseAi ? onOpenAi : undefined}
       />
     </div>
   );

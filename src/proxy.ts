@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   AUTH_COOKIE_NAME,
+  getSessionFromToken,
   isAuthEnabled,
-  verifySessionToken,
 } from "@/lib/auth";
 
 const PUBLIC_PATHS = [
@@ -30,22 +30,29 @@ export async function proxy(request: NextRequest) {
   }
 
   const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
-  const ok = await verifySessionToken(token);
-  if (ok) {
-    return NextResponse.next();
+  const session = await getSessionFromToken(token);
+  if (!session.valid) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    const url = request.nextUrl.clone();
+    url.pathname = "/unlock";
+    url.searchParams.set("next", pathname);
+    return NextResponse.redirect(url);
   }
 
-  if (pathname.startsWith("/api/")) {
+  if (session.role === "guest" && pathname.startsWith("/api/ai/")) {
     return NextResponse.json(
-      { error: "Authentication required" },
-      { status: 401 }
+      { error: "AI Studio is not available in guest mode." },
+      { status: 403 }
     );
   }
 
-  const url = request.nextUrl.clone();
-  url.pathname = "/unlock";
-  url.searchParams.set("next", pathname);
-  return NextResponse.redirect(url);
+  return NextResponse.next();
 }
 
 export const config = {

@@ -38,6 +38,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Select } from "@/components/ui/Input";
 import { ACCENT_META } from "@/lib/accents";
+import type { SessionRole } from "@/lib/auth";
 import { emitNavStart } from "@/lib/nav-events";
 import type { DeckSummary, StatsSummary } from "@/lib/types";
 
@@ -45,6 +46,8 @@ interface DeckDashboardProps {
   initialDecks: DeckSummary[];
   initialStats: StatsSummary;
   authEnabled: boolean;
+  sessionRole?: SessionRole;
+  canUseAi?: boolean;
   initialAction?: "mix" | "import" | "ai" | "new";
 }
 
@@ -56,6 +59,8 @@ export function DeckDashboard({
   initialDecks,
   initialStats,
   authEnabled,
+  sessionRole = "owner",
+  canUseAi = true,
   initialAction,
 }: DeckDashboardProps) {
   const router = useRouter();
@@ -79,7 +84,7 @@ export function DeckDashboard({
 
   const [mixOpen, setMixOpen] = useState(initialAction === "mix");
   const [importOpen, setImportOpen] = useState(initialAction === "import");
-  const [aiOpen, setAiOpen] = useState(initialAction === "ai");
+  const [aiOpen, setAiOpen] = useState(canUseAi && initialAction === "ai");
   const [menuDeckId, setMenuDeckId] = useState<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -245,13 +250,15 @@ export function DeckDashboard({
       streakDays={stats.streakDays}
       reviewedToday={stats.reviewedToday}
       authEnabled={authEnabled}
+      sessionRole={sessionRole}
+      canUseAi={canUseAi}
       onNewDeck={() => {
         setEditingDeck(null);
         setDeckModalOpen(true);
       }}
       onOpenMix={() => setMixOpen(true)}
       onOpenImport={() => setImportOpen(true)}
-      onOpenAi={() => setAiOpen(true)}
+      onOpenAi={canUseAi ? () => setAiOpen(true) : undefined}
     >
       <main className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {/* Welcome & Primary Review Callout */}
@@ -294,8 +301,10 @@ export function DeckDashboard({
               {totalDue > 0
                 ? `${dueDecks.length} deck${dueDecks.length === 1 ? "" : "s"} waiting · ${totalNew} new card${totalNew === 1 ? "" : "s"} across ${totalCards} total cards.`
                 : decks.length > 0
-                  ? `You completed ${stats.reviewedToday} review${stats.reviewedToday === 1 ? "" : "s"} today. Mix decks to cram or generate fresh material.`
-                  : "Create a deck, drop in an official Anki .apkg package, or generate flashcards from notes and PDFs with Gemini."}
+                  ? `You completed ${stats.reviewedToday} review${stats.reviewedToday === 1 ? "" : "s"} today. Mix decks to cram or import an Anki deck.`
+                  : canUseAi
+                    ? "Create a deck, drop in an official Anki .apkg package, or generate flashcards from notes and PDFs with Gemini."
+                    : "Create a deck or import an official Anki .apkg, .txt, .tsv, .csv, or .json deck."}
             </p>
           </div>
 
@@ -332,14 +341,25 @@ export function DeckDashboard({
               </Button>
             )}
 
-            <Button
-              variant="secondary"
-              size="lg"
-              leftIcon={<Sparkles className="h-3.5 w-3.5 text-accent" />}
-              onClick={() => setAiOpen(true)}
-            >
-              AI Studio
-            </Button>
+            {canUseAi ? (
+              <Button
+                variant="secondary"
+                size="lg"
+                leftIcon={<Sparkles className="h-3.5 w-3.5 text-accent" />}
+                onClick={() => setAiOpen(true)}
+              >
+                AI Studio
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                size="lg"
+                leftIcon={<Download className="h-3.5 w-3.5 text-ink-secondary" />}
+                onClick={() => setImportOpen(true)}
+              >
+                Import Deck
+              </Button>
+            )}
 
             <Button
               variant="secondary"
@@ -584,7 +604,11 @@ export function DeckDashboard({
               <EmptyState
                 icon={<Layers className="h-5 w-5" />}
                 title="Create your first deck"
-                description="Start a deck manually, drop an official Anki .apkg shared deck, or turn lecture notes and PDFs into flashcards with Gemini."
+                description={
+                  canUseAi
+                    ? "Start a deck manually, drop an official Anki .apkg shared deck, or turn lecture notes and PDFs into flashcards with Gemini."
+                    : "Start a deck manually or drop an official Anki .apkg, .txt, .tsv, .csv, or .json deck."
+                }
                 actions={
                   <>
                     <Button
@@ -606,14 +630,16 @@ export function DeckDashboard({
                     >
                       Import .apkg / Text
                     </Button>
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      leftIcon={<Sparkles className="h-3.5 w-3.5 text-accent" />}
-                      onClick={() => setAiOpen(true)}
-                    >
-                      Generate with AI
-                    </Button>
+                    {canUseAi && (
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        leftIcon={<Sparkles className="h-3.5 w-3.5 text-accent" />}
+                        onClick={() => setAiOpen(true)}
+                      >
+                        Generate with AI
+                      </Button>
+                    )}
                   </>
                 }
               />
@@ -968,20 +994,22 @@ export function DeckDashboard({
         }}
       />
 
-      <AiGeneratorDrawer
-        open={aiOpen}
-        decks={decks}
-        onClose={() => setAiOpen(false)}
-        onSaved={(deckId, insertedCount) => {
-          toast(
-            `Added ${insertedCount} AI card${insertedCount === 1 ? "" : "s"}`,
-            "success"
-          );
-          void refreshAll();
-          emitNavStart();
-          router.push(`/decks/${deckId}`);
-        }}
-      />
+      {canUseAi && (
+        <AiGeneratorDrawer
+          open={aiOpen}
+          decks={decks}
+          onClose={() => setAiOpen(false)}
+          onSaved={(deckId, insertedCount) => {
+            toast(
+              `Added ${insertedCount} AI card${insertedCount === 1 ? "" : "s"}`,
+              "success"
+            );
+            void refreshAll();
+            emitNavStart();
+            router.push(`/decks/${deckId}`);
+          }}
+        />
+      )}
 
       <MixDecksModal
         open={mixOpen}

@@ -28,6 +28,7 @@ import {
 import { useToast } from "@/components/ToastProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import type { SessionRole } from "@/lib/auth";
 import { emitNavStart } from "@/lib/nav-events";
 import type { DeckSummary } from "@/lib/types";
 
@@ -38,6 +39,8 @@ interface SettingsViewProps {
   streakDays: number;
   reviewedToday: number;
   authEnabled: boolean;
+  sessionRole?: SessionRole;
+  canUseAi?: boolean;
 }
 
 function ToggleRow({
@@ -85,6 +88,8 @@ export function SettingsView({
   streakDays,
   reviewedToday,
   authEnabled,
+  sessionRole = "owner",
+  canUseAi = true,
 }: SettingsViewProps) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
@@ -121,10 +126,12 @@ export function SettingsView({
       streakDays={streakDays}
       reviewedToday={reviewedToday}
       authEnabled={authEnabled}
+      sessionRole={sessionRole}
+      canUseAi={canUseAi}
       onNewDeck={() => setDeckModalOpen(true)}
       onOpenMix={() => setMixOpen(true)}
       onOpenImport={() => setImportOpen(true)}
-      onOpenAi={() => setAiOpen(true)}
+      onOpenAi={canUseAi ? () => setAiOpen(true) : undefined}
     >
       <main className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
         {/* Header */}
@@ -410,17 +417,26 @@ export function SettingsView({
 
           <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-surface p-5 sm:flex-row sm:items-center">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium text-ink">
                   Workspace Passcode Lock
                 </span>
                 <Badge variant={authEnabled ? "success" : "neutral"}>
                   {authEnabled ? "Enabled" : "Not configured"}
                 </Badge>
+                {authEnabled && (
+                  <Badge variant={sessionRole === "owner" ? "accent" : "warning"}>
+                    {sessionRole === "owner"
+                      ? "Owner (Full access)"
+                      : "Guest mode (Import & Study)"}
+                  </Badge>
+                )}
               </div>
               <p className="mt-1 text-xs text-ink-secondary">
                 {authEnabled
-                  ? "This workspace is protected by an HMAC-signed session cookie."
+                  ? sessionRole === "guest"
+                    ? "Signed in as Guest. You can study, manage decks, and import Anki .apkg or text files; AI Studio is disabled."
+                    : "This workspace is protected by an HMAC-signed session cookie."
                   : "Set APP_PASSCODE and AUTH_SECRET in your environment to lock access."}
               </p>
             </div>
@@ -464,19 +480,21 @@ export function SettingsView({
         }}
       />
 
-      <AiGeneratorDrawer
-        open={aiOpen}
-        decks={decks}
-        onClose={() => setAiOpen(false)}
-        onSaved={(deckId, insertedCount) => {
-          toast(
-            `Added ${insertedCount} AI card${insertedCount === 1 ? "" : "s"}`,
-            "success"
-          );
-          emitNavStart();
-          router.push(`/decks/${deckId}`);
-        }}
-      />
+      {canUseAi && (
+        <AiGeneratorDrawer
+          open={aiOpen}
+          decks={decks}
+          onClose={() => setAiOpen(false)}
+          onSaved={(deckId, insertedCount) => {
+            toast(
+              `Added ${insertedCount} AI card${insertedCount === 1 ? "" : "s"}`,
+              "success"
+            );
+            emitNavStart();
+            router.push(`/decks/${deckId}`);
+          }}
+        />
+      )}
 
       <MixDecksModal
         open={mixOpen}

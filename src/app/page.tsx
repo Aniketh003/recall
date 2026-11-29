@@ -1,6 +1,7 @@
 import { Database } from "lucide-react";
 import { DeckDashboard } from "@/components/DeckDashboard";
 import { isAuthEnabled } from "@/lib/auth";
+import { getServerSessionRole } from "@/lib/auth-server";
 import { isMongoConfigured } from "@/lib/db";
 import { getStatsSummary, listDeckSummaries } from "@/lib/queries";
 
@@ -86,16 +87,19 @@ export default async function HomePage({
     return <MongoSetupScreen />;
   }
 
-  const [decks, stats, sp] = await Promise.all([
+  const [decks, stats, sp, sessionRole] = await Promise.all([
     listDeckSummaries(),
     getStatsSummary(),
     searchParams,
+    getServerSessionRole(),
   ]);
+
+  const canUseAi = sessionRole === "owner";
 
   const initialAction =
     sp.action === "mix" ||
     sp.action === "import" ||
-    sp.action === "ai" ||
+    (sp.action === "ai" && canUseAi) ||
     sp.action === "new"
       ? sp.action
       : undefined;
@@ -105,6 +109,8 @@ export default async function HomePage({
       initialDecks={decks}
       initialStats={stats}
       authEnabled={isAuthEnabled()}
+      sessionRole={sessionRole}
+      canUseAi={canUseAi}
       initialAction={initialAction}
     />
   );

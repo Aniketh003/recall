@@ -5,6 +5,7 @@ import {
   constantTimeEqual,
   createSessionToken,
   isAuthEnabled,
+  type SessionRole,
 } from "@/lib/auth";
 
 const UnlockSchema = z.object({
@@ -13,7 +14,11 @@ const UnlockSchema = z.object({
 
 export async function POST(request: Request) {
   if (!isAuthEnabled()) {
-    return NextResponse.json({ ok: true, authEnabled: false });
+    return NextResponse.json({
+      ok: true,
+      authEnabled: false,
+      role: "owner",
+    });
   }
 
   try {
@@ -26,16 +31,30 @@ export async function POST(request: Request) {
       );
     }
 
-    const expected = process.env.APP_PASSCODE?.trim() ?? "";
-    if (!constantTimeEqual(parsed.data.passcode.trim(), expected)) {
+    const submitted = parsed.data.passcode.trim();
+    const ownerPasscode = process.env.APP_PASSCODE?.trim() ?? "";
+    const guestPasscode = process.env.GUEST_PASSCODE?.trim() ?? "";
+
+    let role: SessionRole | null = null;
+    if (ownerPasscode && constantTimeEqual(submitted, ownerPasscode)) {
+      role = "owner";
+    } else if (guestPasscode && constantTimeEqual(submitted, guestPasscode)) {
+      role = "guest";
+    }
+
+    if (!role) {
       return NextResponse.json(
         { error: "Incorrect passcode." },
         { status: 401 }
       );
     }
 
-    const token = await createSessionToken();
-    const response = NextResponse.json({ ok: true, authEnabled: true });
+    const token = await createSessionToken(role);
+    const response = NextResponse.json({
+      ok: true,
+      authEnabled: true,
+      role,
+    });
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
