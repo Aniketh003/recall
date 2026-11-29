@@ -52,7 +52,7 @@ export async function generateFlashcardsWithGemini(
   }
 
   const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
 
   const systemInstruction = `You are an expert flashcard designer creating high-retention spaced-repetition cards.
 Rules:
