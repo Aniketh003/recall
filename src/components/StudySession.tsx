@@ -6,6 +6,7 @@ import {
   Layers,
   Pencil,
   RotateCcw,
+  Shuffle,
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
@@ -13,15 +14,20 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CardEditModal } from "@/components/CardEditModal";
 import { FlipCard } from "@/components/FlipCard";
+import { ACCENT_META } from "@/lib/accents";
 import { previewIntervals } from "@/lib/fsrs";
-import type { DeckSummary, Flashcard, ReviewRating } from "@/lib/types";
+import { shuffleArray } from "@/lib/shuffle";
+import type { DeckAccent, DeckSummary, Flashcard, ReviewRating } from "@/lib/types";
 import { clsx } from "clsx";
 
 interface StudySessionProps {
-  deck: DeckSummary;
+  deck?: DeckSummary;
+  decks?: DeckSummary[];
   initialQueue: Flashcard[];
   allCardsCount: number;
   mode: "study" | "cram";
+  backHref?: string;
+  isShuffled?: boolean;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -37,19 +43,49 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export function StudySession({
   deck,
+  decks,
   initialQueue,
   allCardsCount,
   mode,
+  backHref: backHrefProp,
+  isShuffled = false,
 }: StudySessionProps) {
   const router = useRouter();
+  const activeDecks = useMemo(
+    () => decks ?? (deck ? [deck] : []),
+    [deck, decks]
+  );
+  const isMultiDeck = activeDecks.length > 1;
+  const backHref =
+    backHrefProp ??
+    (activeDecks.length === 1 ? `/decks/${activeDecks[0].id}` : "/");
+
+  const headerTitle = useMemo(() => {
+    if (activeDecks.length === 0) return "Study";
+    if (activeDecks.length === 1) return activeDecks[0].name;
+    if (activeDecks.length === 2) {
+      return `${activeDecks[0].name} + ${activeDecks[1].name}`;
+    }
+    return `${activeDecks.length} Decks Mixed`;
+  }, [activeDecks]);
+
+  const deckMap = useMemo(() => {
+    const map: Record<string, { name: string; accent: DeckAccent }> = {};
+    for (const d of activeDecks) {
+      map[d.id] = { name: d.name, accent: d.accent };
+    }
+    return map;
+  }, [activeDecks]);
+
   const [queue, setQueue] = useState<Flashcard[]>(initialQueue);
   const [flipped, setFlipped] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
   const [passedCount, setPassedCount] = useState(0);
   const [editingCard, setEditingCard] = useState<Flashcard | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [sessionStartMs] = useState(() => Date.now());
+  const [sessionStartMs, setSessionStartMs] = useState(() => Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [shuffledBadge, setShuffledBadge] = useState(isShuffled);
   const cardShownAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -91,6 +127,25 @@ export function StudySession({
     []
   );
 
+  const handleShuffleRemaining = useCallback(() => {
+    setQueue((prev) => shuffleArray(prev));
+    setFlipped(false);
+    setShuffledBadge(true);
+    cardShownAtRef.current = Date.now();
+  }, []);
+
+  const handleRestartShuffled = useCallback(() => {
+    const now = Date.now();
+    setQueue(shuffleArray(initialQueue));
+    setFlipped(false);
+    setReviewedCount(0);
+    setPassedCount(0);
+    setElapsedSec(0);
+    setSessionStartMs(now);
+    setShuffledBadge(true);
+    cardShownAtRef.current = now;
+  }, [initialQueue]);
+
   const handleRate = useCallback(
     (rating: ReviewRating) => {
       if (!currentCard || !flipped) return;
@@ -113,7 +168,6 @@ export function StudySession({
         const [head, ...rest] = prev;
         if (!head) return [];
         if (rating === 1) {
-          // Re-insert "Again" card shortly later in the session
           const insertAt = Math.min(rest.length, 3);
           const nextQueue = [...rest];
           nextQueue.splice(insertAt, 0, head);
@@ -151,7 +205,7 @@ export function StudySession({
 
       if (e.key === "Escape") {
         e.preventDefault();
-        router.push(`/decks/${deck.id}`);
+        router.push(backHref);
         return;
       }
 
@@ -166,6 +220,12 @@ export function StudySession({
       if (e.key.toLowerCase() === "e") {
         e.preventDefault();
         setEditingCard(currentCard);
+        return;
+      }
+
+      if (e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        handleShuffleRemaining();
         return;
       }
 
@@ -195,12 +255,13 @@ export function StudySession({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    backHref,
     currentCard,
-    deck.id,
     editingCard,
     flipped,
     handleCramNext,
     handleRate,
+    handleShuffleRemaining,
     mode,
     router,
   ]);
@@ -221,21 +282,40 @@ export function StudySession({
       {/* Minimal Header */}
       <header className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <Link
-          href={`/decks/${deck.id}`}
+          href={backHref}
           className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span className="max-w-[160px] truncate sm:max-w-xs">{deck.name}</span>
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+          <span className="max-w-[170px] truncate sm:max-w-xs">
+            {headerTitle}
+          </span>
         </Link>
 
         <div className="flex items-center gap-2">
           <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
-            {mode === "cram" ? "Cram Mode" : "FSRS Review"}
+            {mode === "cram"
+              ? shuffledBadge
+                ? "Mixed Cram"
+                : "Cram Mode"
+              : shuffledBadge
+                ? "Mixed FSRS"
+                : "FSRS Review"}
           </span>
           {currentCard && (
             <span className="font-mono text-xs text-ink-tertiary">
               {queue.length} left
             </span>
+          )}
+          {currentCard && queue.length > 1 && (
+            <button
+              type="button"
+              onClick={handleShuffleRemaining}
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-ink-secondary transition-colors hover:text-ink"
+              title="Shuffle remaining cards (S)"
+            >
+              <Shuffle className="h-3 w-3" />
+              <span className="hidden sm:inline">Shuffle</span>
+            </button>
           )}
           {currentCard && (
             <button
@@ -265,6 +345,7 @@ export function StudySession({
             back={currentCard.back}
             tags={currentCard.tags}
             flipped={flipped}
+            sourceDeck={isMultiDeck ? deckMap[currentCard.deckId] : undefined}
             onFlip={() => setFlipped((v) => !v)}
           />
         ) : (
@@ -285,8 +366,27 @@ export function StudySession({
             <p className="mt-2 text-sm text-ink-secondary">
               {reviewedCount > 0
                 ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"} in ${elapsedSec}s with ${accuracyPct}% recall.`
-                : `All ${allCardsCount} card${allCardsCount === 1 ? "" : "s"} in this deck are scheduled ahead.`}
+                : `All ${allCardsCount} card${allCardsCount === 1 ? "" : "s"} in ${isMultiDeck ? "these decks" : "this deck"} are scheduled ahead.`}
             </p>
+
+            {isMultiDeck && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+                {activeDecks.map((d) => {
+                  const accent = ACCENT_META[d.accent];
+                  return (
+                    <span
+                      key={d.id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2.5 py-1 text-xs text-ink-secondary"
+                    >
+                      <span
+                        className={clsx("h-1.5 w-1.5 rounded-full", accent.dot)}
+                      />
+                      {d.name}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {reviewedCount > 0 && (
               <div className="mt-6 grid grid-cols-3 gap-2 rounded-2xl border border-border bg-bg p-3">
@@ -313,31 +413,41 @@ export function StudySession({
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <Link
-                href={`/decks/${deck.id}`}
+                href={backHref}
                 className="rounded-xl bg-ink px-4 py-2.5 text-xs font-medium text-bg transition-opacity hover:opacity-90"
               >
-                Back to Deck
+                {isMultiDeck ? "Back to Library" : "Back to Deck"}
               </Link>
-              {allCardsCount > 0 && (
+
+              {initialQueue.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRestartShuffled}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg px-4 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong"
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  Shuffle &amp; Study Again
+                </button>
+              )}
+
+              {!isMultiDeck && allCardsCount > 0 && activeDecks[0] && (
                 <Link
-                  href={`/decks/${deck.id}/study?mode=cram`}
-                  onClick={() => {
-                    if (mode === "cram") {
-                      window.location.reload();
-                    }
-                  }}
+                  href={`/decks/${activeDecks[0].id}/study?mode=cram`}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-bg px-4 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong"
                 >
                   <Layers className="h-3.5 w-3.5" />
                   Cram All Cards
                 </Link>
               )}
-              <Link
-                href="/"
-                className="rounded-xl border border-border px-4 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink"
-              >
-                All Decks
-              </Link>
+
+              {!isMultiDeck && (
+                <Link
+                  href="/"
+                  className="rounded-xl border border-border px-4 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink"
+                >
+                  All Decks
+                </Link>
+              )}
             </div>
           </div>
         )}

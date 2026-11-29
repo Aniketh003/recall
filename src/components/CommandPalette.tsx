@@ -6,6 +6,7 @@ import {
   Moon,
   Plus,
   Search,
+  Shuffle,
   Sparkles,
   Sun,
   Upload,
@@ -22,6 +23,7 @@ interface CommandPaletteProps {
   decks: DeckSummary[];
   onClose: () => void;
   onNewDeck: () => void;
+  onOpenMix?: () => void;
   onOpenImport: () => void;
   onOpenAi: () => void;
 }
@@ -35,6 +37,7 @@ function CommandPaletteInner({
   decks,
   onClose,
   onNewDeck,
+  onOpenMix,
   onOpenImport,
   onOpenAi,
 }: CommandPaletteProps) {
@@ -91,6 +94,19 @@ function CommandPaletteInner({
             <Plus className="h-4 w-4 text-accent" />
             <span>Create new deck</span>
           </button>
+          {onOpenMix && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenMix();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-hover"
+            >
+              <Shuffle className="h-4 w-4 text-accent" />
+              <span>Mix &amp; shuffle multiple decks</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

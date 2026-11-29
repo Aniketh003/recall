@@ -5,6 +5,7 @@ import {
   Lock,
   Moon,
   Search,
+  Shuffle,
   Sparkles,
   Sun,
   Upload,
@@ -20,6 +21,7 @@ interface NavbarProps {
   streakDays?: number;
   totalDue?: number;
   authEnabled?: boolean;
+  onOpenMix?: () => void;
   onOpenImport?: () => void;
   onOpenAi?: () => void;
   onOpenCommand?: () => void;
@@ -29,6 +31,7 @@ export function Navbar({
   streakDays = 0,
   totalDue = 0,
   authEnabled = false,
+  onOpenMix,
   onOpenImport,
   onOpenAi,
   onOpenCommand,
@@ -86,6 +89,17 @@ export function Navbar({
               <kbd className="rounded border border-border bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink-tertiary">
                 ⌘K
               </kbd>
+            </button>
+          )}
+
+          {onOpenMix && (
+            <button
+              type="button"
+              onClick={onOpenMix}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+            >
+              <Shuffle className="h-3.5 w-3.5 text-ink-secondary" />
+              <span className="hidden sm:inline">Mix Decks</span>
             </button>
           )}
 

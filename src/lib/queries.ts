@@ -1,8 +1,12 @@
-import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb, getDbMode } from "@/lib/db";
 import { cards, decks, reviewLogs } from "@/lib/db/schema";
 import { normalizeAccent, serializeCard } from "@/lib/serializers";
+import { shuffleArray } from "@/lib/shuffle";
 import type { DeckSummary, Flashcard, StatsSummary } from "@/lib/types";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function startOfTodayUtc(): Date {
   const now = new Date();
@@ -249,4 +253,109 @@ export async function cardExistsInDeck(deckId: string, cardId: string) {
     .from(cards)
     .where(and(eq(cards.id, cardId), eq(cards.deckId, deckId)));
   return row ?? null;
+}
+
+export async function getMultiDeckStudyQueue(
+  deckIds: string[],
+  options: { mode: "study" | "cram"; shuffle: boolean; limit?: number }
+): Promise<{
+  decks: DeckSummary[];
+  cards: Flashcard[];
+  totalAvailable: number;
+} | null> {
+  const validIds = Array.from(
+    new Set(deckIds.map((id) => id.trim()).filter((id) => UUID_REGEX.test(id)))
+  );
+  if (validIds.length === 0) return null;
+
+  const db = await getDb();
+  const [selectedDecks, allCards] = await Promise.all([
+    db
+      .select()
+      .from(decks)
+      .where(inArray(decks.id, validIds))
+      .orderBy(desc(decks.updatedAt)),
+    db
+      .select()
+      .from(cards)
+      .where(inArray(cards.deckId, validIds))
+      .orderBy(asc(cards.due), desc(cards.createdAt)),
+  ]);
+
+  if (selectedDecks.length === 0) return null;
+
+  const nowMs = Date.now();
+  const cardsByDeck = new Map<string, typeof allCards>();
+  for (const card of allCards) {
+    const list = cardsByDeck.get(card.deckId);
+    if (list) list.push(card);
+    else cardsByDeck.set(card.deckId, [card]);
+  }
+
+  const summaries: DeckSummary[] = [];
+  let combinedQueue: Flashcard[] = [];
+
+  for (const deck of selectedDecks) {
+    const deckCards = cardsByDeck.get(deck.id) ?? [];
+    let newCount = 0;
+    let learningCount = 0;
+    let masteredCount = 0;
+    let nonNewDueCount = 0;
+
+    for (const c of deckCards) {
+      const isNew = c.state === 0 && c.reps === 0;
+      if (isNew) {
+        newCount++;
+      } else if (c.state === 2 && c.scheduledDays >= 7) {
+        masteredCount++;
+        if (c.due.getTime() <= nowMs) nonNewDueCount++;
+      } else {
+        learningCount++;
+        if (c.due.getTime() <= nowMs) nonNewDueCount++;
+      }
+    }
+
+    const dueCount = nonNewDueCount + Math.min(newCount, deck.dailyNewLimit);
+    summaries.push({
+      id: deck.id,
+      name: deck.name,
+      description: deck.description,
+      accent: normalizeAccent(deck.accent),
+      dailyNewLimit: deck.dailyNewLimit,
+      createdAt: deck.createdAt.toISOString(),
+      updatedAt: deck.updatedAt.toISOString(),
+      totalCards: deckCards.length,
+      newCount,
+      learningCount,
+      masteredCount,
+      dueCount,
+    });
+
+    const serialized = deckCards.map(serializeCard);
+    if (options.mode === "cram") {
+      combinedQueue.push(...serialized);
+    } else {
+      const dueReview = serialized.filter(
+        (c) => !(c.state === 0 && c.reps === 0) && new Date(c.due).getTime() <= nowMs
+      );
+      const newCards = serialized
+        .filter((c) => c.state === 0 && c.reps === 0)
+        .slice(0, deck.dailyNewLimit);
+      combinedQueue.push(...dueReview, ...newCards);
+    }
+  }
+
+  const totalAvailable = combinedQueue.length;
+  if (options.shuffle) {
+    combinedQueue = shuffleArray(combinedQueue);
+  }
+  if (options.limit && options.limit > 0) {
+    combinedQueue = combinedQueue.slice(0, options.limit);
+  }
+
+  return {
+    decks: summaries,
+    cards: combinedQueue,
+    totalAvailable,
+  };
 }

@@ -2,6 +2,8 @@
 
 import { RotateCw } from "lucide-react";
 import { CardRenderer } from "@/components/CardRenderer";
+import { ACCENT_META } from "@/lib/accents";
+import type { DeckAccent } from "@/lib/types";
 import { clsx } from "clsx";
 
 interface FlipCardProps {
@@ -9,6 +11,7 @@ interface FlipCardProps {
   back: string;
   tags: string[];
   flipped: boolean;
+  sourceDeck?: { name: string; accent: DeckAccent };
   onFlip: () => void;
 }
 
@@ -17,15 +20,22 @@ export function FlipCard({
   back,
   tags,
   flipped,
+  sourceDeck,
   onFlip,
 }: FlipCardProps) {
+  const sourceAccent = sourceDeck ? ACCENT_META[sourceDeck.accent] : null;
+
   return (
     <div
       className="perspective-stage w-full cursor-pointer select-text"
       onClick={onFlip}
       role="button"
       tabIndex={0}
-      aria-label={flipped ? "Showing answer. Click to view front." : "Showing question. Click to reveal answer."}
+      aria-label={
+        flipped
+          ? "Showing answer. Click to view front."
+          : "Showing question. Click to reveal answer."
+      }
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -41,10 +51,23 @@ export function FlipCard({
       >
         {/* Front Face */}
         <div className="backface-hidden absolute inset-0 flex flex-col justify-between rounded-3xl border border-border bg-surface p-6 shadow-xl sm:p-10">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-tertiary">
-              Front
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-ink-tertiary">
+                Front
+              </span>
+              {sourceDeck && sourceAccent && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary">
+                  <span
+                    className={clsx("h-1.5 w-1.5 rounded-full", sourceAccent.dot)}
+                  />
+                  <span className="max-w-[160px] truncate">
+                    {sourceDeck.name}
+                  </span>
+                </span>
+              )}
+            </div>
+
             {tags.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {tags.slice(0, 3).map((tag) => (
@@ -73,10 +96,22 @@ export function FlipCard({
 
         {/* Back Face */}
         <div className="backface-hidden rotate-y-180 absolute inset-0 flex flex-col justify-between rounded-3xl border border-border-strong bg-surface p-6 shadow-xl sm:p-10">
-          <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-            <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-accent">
-              Answer
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-accent">
+                Answer
+              </span>
+              {sourceDeck && sourceAccent && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary">
+                  <span
+                    className={clsx("h-1.5 w-1.5 rounded-full", sourceAccent.dot)}
+                  />
+                  <span className="max-w-[160px] truncate">
+                    {sourceDeck.name}
+                  </span>
+                </span>
+              )}
+            </div>
             <span className="truncate font-mono text-[11px] text-ink-tertiary">
               Tap to flip back
             </span>
@@ -89,7 +124,7 @@ export function FlipCard({
           </div>
 
           <div className="flex items-center justify-between border-t border-border pt-3 text-[11px] text-ink-tertiary">
-            <span className="truncate max-w-[75%]">
+            <span className="max-w-[75%] truncate">
               Q: {front.replace(/[#*`$\n]+/g, " ").trim()}
             </span>
             <span className="font-mono">FSRS</span>

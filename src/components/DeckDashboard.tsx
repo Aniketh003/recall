@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Shuffle,
   Sparkles,
   Trash2,
   Upload,
@@ -20,6 +21,7 @@ import { AiGeneratorDrawer } from "@/components/AiGeneratorDrawer";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DeckModal } from "@/components/DeckModal";
 import { ImportModal } from "@/components/ImportModal";
+import { MixDecksModal } from "@/components/MixDecksModal";
 import { Navbar } from "@/components/Navbar";
 import { ACCENT_META } from "@/lib/accents";
 import type { DeckSummary, StatsSummary } from "@/lib/types";
@@ -43,6 +45,7 @@ export function DeckDashboard({
 
   const [deckModalOpen, setDeckModalOpen] = useState(false);
   const [editingDeck, setEditingDeck] = useState<DeckSummary | null>(null);
+  const [mixOpen, setMixOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -110,6 +113,7 @@ export function DeckDashboard({
         streakDays={stats.streakDays}
         totalDue={totalDue}
         authEnabled={authEnabled}
+        onOpenMix={() => setMixOpen(true)}
         onOpenImport={() => setImportOpen(true)}
         onOpenAi={() => setAiOpen(true)}
         onOpenCommand={() => setCommandOpen(true)}
@@ -214,6 +218,17 @@ export function DeckDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {decks.some((d) => d.totalCards > 0) && (
+              <button
+                type="button"
+                onClick={() => setMixOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+              >
+                <Shuffle className="h-3.5 w-3.5 text-accent" />
+                Mix Decks
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setImportOpen(true)}
@@ -441,6 +456,12 @@ export function DeckDashboard({
         }}
       />
 
+      <MixDecksModal
+        open={mixOpen}
+        decks={decks}
+        onClose={() => setMixOpen(false)}
+      />
+
       <CommandPalette
         open={commandOpen}
         decks={decks}
@@ -449,6 +470,7 @@ export function DeckDashboard({
           setEditingDeck(null);
           setDeckModalOpen(true);
         }}
+        onOpenMix={() => setMixOpen(true)}
         onOpenImport={() => setImportOpen(true)}
         onOpenAi={() => setAiOpen(true)}
       />
