@@ -77,14 +77,14 @@ function MixDecksModalInner({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border bg-surface shadow-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+        <div className="flex items-center justify-between border-b border-border px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 text-accent">
               <Shuffle className="h-4 w-4" />
@@ -181,10 +181,12 @@ function MixDecksModalInner({
                         </span>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-ink-tertiary">
-                        <span>{deck.totalCards} cards</span>
+                      <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-ink-tertiary tabular-nums">
+                        <span className="whitespace-nowrap">
+                          {deck.totalCards} cards
+                        </span>
                         {deck.dueCount > 0 && (
-                          <span className="rounded-full bg-accent/12 px-2 py-0.5 text-accent">
+                          <span className="whitespace-nowrap rounded-full bg-accent/12 px-2 py-0.5 text-accent">
                             {deck.dueCount} due
                           </span>
                         )}
@@ -201,7 +203,7 @@ function MixDecksModalInner({
             <span className="mb-2 block font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
               Session Mode
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setMode("cram")}
@@ -269,8 +271,8 @@ function MixDecksModalInner({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-4">
-          <span className="font-mono text-xs text-ink-secondary">
+        <div className="flex flex-col-reverse gap-3 border-t border-border px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <span className="text-center font-mono text-xs text-ink-secondary sm:text-left">
             {selectedIds.length} deck{selectedIds.length === 1 ? "" : "s"} ·{" "}
             <strong className="text-ink">{readyStats.effective}</strong> card
             {readyStats.effective === 1 ? "" : "s"} ready
@@ -280,7 +282,7 @@ function MixDecksModalInner({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-border px-4 py-2 text-xs font-medium text-ink-secondary hover:bg-surface-hover"
+              className="rounded-xl border border-border px-4 py-2.5 text-xs font-medium text-ink-secondary hover:bg-surface-hover sm:py-2"
             >
               Cancel
             </button>
@@ -288,7 +290,7 @@ function MixDecksModalInner({
               type="button"
               disabled={selectedIds.length === 0 || readyStats.effective === 0}
               onClick={handleStart}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40 sm:flex-none sm:py-2"
             >
               <Shuffle className="h-3.5 w-3.5" />
               Start Mixed Session

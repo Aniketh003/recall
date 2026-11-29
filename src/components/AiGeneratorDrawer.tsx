@@ -56,9 +56,9 @@ function AiGeneratorDrawerInner({
   const [notes, setNotes] = useState("");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [count, setCount] = useState(10);
-  const [style, setStyle] = useState<"concise" | "technical" | "exam">(
-    "concise"
-  );
+  const [style, setStyle] = useState<
+    "concise" | "medical" | "architecture" | "technical" | "exam"
+  >("concise");
 
   const [targetMode, setTargetMode] = useState<"existing" | "new">(
     defaultDeckId || decks.length > 0 ? "existing" : "new"
@@ -350,13 +350,20 @@ function AiGeneratorDrawerInner({
                 value={style}
                 onChange={(e) =>
                   setStyle(
-                    e.target.value as "concise" | "technical" | "exam"
+                    e.target.value as
+                      | "concise"
+                      | "medical"
+                      | "architecture"
+                      | "technical"
+                      | "exam"
                   )
                 }
                 className="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-ink outline-hidden focus:border-accent"
               >
                 <option value="concise">Concise Recall</option>
-                <option value="technical">Deep / Technical</option>
+                <option value="medical">Medical / Clinical</option>
+                <option value="architecture">Architecture / Design</option>
+                <option value="technical">Engineering / CS</option>
                 <option value="exam">Exam Q&amp;A</option>
               </select>
             </div>

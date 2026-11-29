@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CardEditModal } from "@/components/CardEditModal";
+import type { CardTextSize } from "@/components/CardRenderer";
 import { FlipCard } from "@/components/FlipCard";
 import { ACCENT_META } from "@/lib/accents";
 import { previewIntervals } from "@/lib/fsrs";
@@ -29,6 +30,13 @@ interface StudySessionProps {
   backHref?: string;
   isShuffled?: boolean;
 }
+
+const TEXT_SIZE_STORAGE_KEY = "recall_study_text_size";
+const NEXT_SIZE: Record<CardTextSize, CardTextSize> = {
+  md: "lg",
+  lg: "sm",
+  sm: "md",
+};
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -86,6 +94,11 @@ export function StudySession({
   const [sessionStartMs, setSessionStartMs] = useState(() => Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
   const [shuffledBadge, setShuffledBadge] = useState(isShuffled);
+  const [textSize, setTextSize] = useState<CardTextSize>(() => {
+    if (typeof window === "undefined") return "md";
+    const saved = window.localStorage.getItem(TEXT_SIZE_STORAGE_KEY);
+    return saved === "sm" || saved === "lg" ? saved : "md";
+  });
   const cardShownAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -106,6 +119,16 @@ export function StudySession({
     totalSessionEstimate > 0
       ? Math.min(100, Math.round((reviewedCount / totalSessionEstimate) * 100))
       : 100;
+
+  function handleCycleTextSize() {
+    setTextSize((prev) => {
+      const next = NEXT_SIZE[prev];
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(TEXT_SIZE_STORAGE_KEY, next);
+      }
+      return next;
+    });
+  }
 
   const syncReview = useCallback(
     async (cardId: string, rating: ReviewRating, durationMs: number) => {
@@ -280,19 +303,17 @@ export function StudySession({
       </div>
 
       {/* Minimal Header */}
-      <header className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+      <header className="mx-auto flex w-full max-w-4xl items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-4">
         <Link
           href={backHref}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink"
+          className="inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink"
         >
           <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-          <span className="max-w-[170px] truncate sm:max-w-xs">
-            {headerTitle}
-          </span>
+          <span className="truncate">{headerTitle}</span>
         </Link>
 
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="hidden whitespace-nowrap rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary md:inline-flex">
             {mode === "cram"
               ? shuffledBadge
                 ? "Mixed Cram"
@@ -301,30 +322,50 @@ export function StudySession({
                 ? "Mixed FSRS"
                 : "FSRS Review"}
           </span>
+
           {currentCard && (
-            <span className="font-mono text-xs text-ink-tertiary">
+            <span className="whitespace-nowrap rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-ink-secondary tabular-nums">
               {queue.length} left
             </span>
           )}
+
+          {currentCard && (
+            <button
+              type="button"
+              onClick={handleCycleTextSize}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface font-mono text-xs font-medium text-ink-secondary transition-colors hover:text-ink sm:w-auto sm:px-2.5"
+              title={`Card text size: ${textSize.toUpperCase()}`}
+              aria-label="Cycle card text size"
+            >
+              <span>A</span>
+              <span className="ml-0.5 hidden text-[10px] uppercase text-ink-tertiary sm:inline">
+                {textSize}
+              </span>
+            </button>
+          )}
+
           {currentCard && queue.length > 1 && (
             <button
               type="button"
               onClick={handleShuffleRemaining}
-              className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-ink-secondary transition-colors hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-xs text-ink-secondary transition-colors hover:text-ink sm:w-auto sm:gap-1 sm:px-2.5"
               title="Shuffle remaining cards (S)"
+              aria-label="Shuffle remaining cards"
             >
-              <Shuffle className="h-3 w-3" />
+              <Shuffle className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Shuffle</span>
             </button>
           )}
+
           {currentCard && (
             <button
               type="button"
               onClick={() => setEditingCard(currentCard)}
-              className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-ink-secondary transition-colors hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-xs text-ink-secondary transition-colors hover:text-ink sm:w-auto sm:gap-1 sm:px-2.5"
               title="Edit card (E)"
+              aria-label="Edit card"
             >
-              <Pencil className="h-3 w-3" />
+              <Pencil className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Edit</span>
             </button>
           )}
@@ -338,18 +379,19 @@ export function StudySession({
       )}
 
       {/* Center Stage */}
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-4 sm:px-6">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-3 py-2 sm:px-6 sm:py-4">
         {currentCard ? (
           <FlipCard
             front={currentCard.front}
             back={currentCard.back}
             tags={currentCard.tags}
             flipped={flipped}
+            textSize={textSize}
             sourceDeck={isMultiDeck ? deckMap[currentCard.deckId] : undefined}
             onFlip={() => setFlipped((v) => !v)}
           />
         ) : (
-          <div className="w-full max-w-lg rounded-3xl border border-border bg-surface p-8 text-center shadow-xl sm:p-10">
+          <div className="w-full max-w-lg rounded-3xl border border-border bg-surface p-7 text-center shadow-xl sm:p-10">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
               {reviewedCount > 0 ? (
                 <CheckCircle2 className="h-6 w-6" />
@@ -376,7 +418,7 @@ export function StudySession({
                   return (
                     <span
                       key={d.id}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2.5 py-1 text-xs text-ink-secondary"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-bg px-2.5 py-1 text-xs text-ink-secondary"
                     >
                       <span
                         className={clsx("h-1.5 w-1.5 rounded-full", accent.dot)}
@@ -455,13 +497,13 @@ export function StudySession({
 
       {/* Thumb-Friendly Bottom Dock */}
       {currentCard && (
-        <footer className="sticky bottom-0 border-t border-border bg-bg/90 px-4 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <footer className="sticky bottom-0 border-t border-border bg-bg/92 px-3 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-4">
           <div className="mx-auto max-w-2xl">
             {!flipped ? (
               <button
                 type="button"
                 onClick={() => setFlipped(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-ink py-3.5 text-sm font-medium text-bg shadow-lg transition-opacity hover:opacity-90"
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-ink py-3.5 text-sm font-medium text-bg shadow-lg transition-opacity hover:opacity-90"
               >
                 <span>Show Answer</span>
                 <kbd className="hidden rounded border border-bg/25 bg-bg/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
@@ -479,7 +521,7 @@ export function StudySession({
                     });
                     setFlipped(false);
                   }}
-                  className="flex items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface py-3 text-xs font-medium text-ink transition-colors hover:bg-surface-hover"
+                  className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface py-3 text-xs font-medium text-ink transition-colors hover:bg-surface-hover sm:text-sm"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Practice Again
@@ -487,13 +529,13 @@ export function StudySession({
                 <button
                   type="button"
                   onClick={handleCramNext}
-                  className="rounded-2xl bg-accent py-3 text-xs font-medium text-white transition-opacity hover:opacity-90"
+                  className="min-h-[52px] rounded-2xl bg-accent py-3 text-xs font-medium text-white transition-opacity hover:opacity-90 sm:text-sm"
                 >
                   Got It · Next
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
                 {(
                   [
                     {
@@ -527,14 +569,14 @@ export function StudySession({
                     type="button"
                     onClick={() => handleRate(btn.rating)}
                     className={clsx(
-                      "flex flex-col items-center justify-center rounded-2xl border px-2 py-2.5 transition-colors",
+                      "flex min-h-[54px] flex-col items-center justify-center rounded-2xl border px-1.5 py-2 transition-colors sm:px-2",
                       btn.tone
                     )}
                   >
-                    <span className="text-xs font-semibold sm:text-sm">
+                    <span className="whitespace-nowrap text-xs font-semibold sm:text-sm">
                       {btn.label}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1 font-mono text-[10px] opacity-85">
+                    <span className="mt-0.5 flex items-center gap-1 whitespace-nowrap font-mono text-[10px] opacity-85">
                       <span>{btn.interval}</span>
                       <span className="hidden opacity-60 sm:inline">
                         · {btn.rating}

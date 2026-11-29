@@ -147,9 +147,9 @@ export function DeckDashboard({
           </div>
 
           {/* Stats + 12-week activity */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4 sm:min-w-[310px]">
+          <div className="flex flex-col gap-3 overflow-hidden rounded-2xl border border-border bg-surface p-4 sm:min-w-[310px]">
             <div className="flex items-center justify-between gap-4 text-xs">
-              <div className="flex items-center gap-1.5 text-ink-secondary">
+              <div className="flex items-center gap-1.5 whitespace-nowrap text-ink-secondary">
                 <Flame className="h-3.5 w-3.5 text-amber-400" />
                 <span>
                   <strong className="font-semibold text-ink">
@@ -158,13 +158,13 @@ export function DeckDashboard({
                   streak
                 </span>
               </div>
-              <div className="text-ink-secondary">
+              <div className="whitespace-nowrap text-ink-secondary">
                 <strong className="font-semibold text-ink">
                   {stats.reviewedToday}
                 </strong>{" "}
                 today
               </div>
-              <div className="text-ink-secondary">
+              <div className="whitespace-nowrap text-ink-secondary">
                 {stats.retentionRate7d !== null ? (
                   <>
                     <strong className="font-semibold text-ink">
@@ -179,50 +179,52 @@ export function DeckDashboard({
             </div>
 
             {/* 12-week mini heatmap */}
-            <div
-              className="grid grid-flow-col grid-rows-7 gap-1 pt-1"
-              title="Last 12 weeks review activity"
-            >
-              {stats.heatmap.map((cell) => {
-                const level =
-                  cell.count === 0
-                    ? "bg-surface-elevated"
-                    : cell.count < 5
-                      ? "bg-indigo-500/35"
-                      : cell.count < 15
-                        ? "bg-indigo-500/65"
-                        : "bg-indigo-400";
-                return (
-                  <div
-                    key={cell.date}
-                    title={`${cell.date}: ${cell.count} reviews`}
-                    className={clsx("h-2.5 w-2.5 rounded-[3px]", level)}
-                  />
-                );
-              })}
+            <div className="overflow-x-auto pb-0.5">
+              <div
+                className="grid w-max grid-flow-col grid-rows-7 gap-1 pt-1"
+                title="Last 12 weeks review activity"
+              >
+                {stats.heatmap.map((cell) => {
+                  const level =
+                    cell.count === 0
+                      ? "bg-surface-elevated"
+                      : cell.count < 5
+                        ? "bg-indigo-500/35"
+                        : cell.count < 15
+                          ? "bg-indigo-500/65"
+                          : "bg-indigo-400";
+                  return (
+                    <div
+                      key={cell.date}
+                      title={`${cell.date}: ${cell.count} reviews`}
+                      className={clsx("h-2.5 w-2.5 rounded-[3px]", level)}
+                    />
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
 
         {/* Action Toolbar */}
         <section className="mt-7 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="relative max-w-sm flex-1">
+          <div className="relative w-full sm:max-w-sm sm:flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter decks..."
-              className="w-full rounded-xl border border-border bg-surface py-2 pr-3 pl-9 text-sm text-ink outline-hidden transition-colors focus:border-accent"
+              className="w-full rounded-xl border border-border bg-surface py-2.5 pr-3 pl-9 text-sm text-ink outline-hidden transition-colors focus:border-accent sm:py-2"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             {decks.some((d) => d.totalCards > 0) && (
               <button
                 type="button"
                 onClick={() => setMixOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+                className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
               >
                 <Shuffle className="h-3.5 w-3.5 text-accent" />
                 Mix Decks
@@ -232,19 +234,19 @@ export function DeckDashboard({
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
             >
               <Upload className="h-3.5 w-3.5 text-ink-secondary" />
-              Import Deck / Cards
+              Import
             </button>
 
             <button
               type="button"
               onClick={() => setAiOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-accent/60 hover:bg-surface-hover"
+              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent/60 hover:bg-surface-hover"
             >
               <Sparkles className="h-3.5 w-3.5 text-accent" />
-              Generate with Gemini
+              AI Generate
             </button>
 
             <button
@@ -253,7 +255,7 @@ export function DeckDashboard({
                 setEditingDeck(null);
                 setDeckModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90"
+              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-medium text-white transition-opacity hover:opacity-90"
             >
               <Plus className="h-3.5 w-3.5" />
               New Deck
@@ -289,10 +291,10 @@ export function DeckDashboard({
                   className="group relative flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 transition-colors hover:border-border-strong"
                 >
                   <div>
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center justify-between gap-2.5">
                       <Link
                         href={`/decks/${deck.id}`}
-                        className="flex min-w-0 items-center gap-2.5"
+                        className="flex min-w-0 flex-1 items-center gap-2.5"
                       >
                         <span
                           className={clsx(
@@ -300,16 +302,16 @@ export function DeckDashboard({
                             accent.dot
                           )}
                         />
-                        <h2 className="truncate font-serif text-2xl tracking-tight text-ink transition-colors group-hover:text-accent">
+                        <h2 className="truncate font-serif text-xl tracking-tight text-ink transition-colors group-hover:text-accent sm:text-2xl">
                           {deck.name}
                         </h2>
                       </Link>
 
-                      <div className="relative flex items-center gap-1.5">
+                      <div className="relative flex shrink-0 items-center gap-1.5">
                         {deck.dueCount > 0 && (
                           <span
                             className={clsx(
-                              "rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium",
+                              "shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums",
                               accent.softBg,
                               accent.text
                             )}
@@ -324,7 +326,7 @@ export function DeckDashboard({
                               cur === deck.id ? null : deck.id
                             )
                           }
-                          className="rounded-lg p-1 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
+                          className="shrink-0 rounded-lg p-1 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
                           aria-label="Deck options"
                         >
                           <MoreHorizontal className="h-4 w-4" />
@@ -365,9 +367,11 @@ export function DeckDashboard({
                   <div className="mt-5 space-y-3">
                     {/* Mastery Progress Bar */}
                     <div>
-                      <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-ink-tertiary">
-                        <span>{deck.totalCards} cards</span>
-                        <span>
+                      <div className="mb-1.5 flex items-center justify-between gap-2 font-mono text-[11px] text-ink-tertiary tabular-nums">
+                        <span className="whitespace-nowrap">
+                          {deck.totalCards} cards
+                        </span>
+                        <span className="truncate whitespace-nowrap">
                           {deck.masteredCount} mastered · {deck.newCount} new
                         </span>
                       </div>
@@ -396,7 +400,7 @@ export function DeckDashboard({
                             : `/decks/${deck.id}/study?mode=cram`
                         }
                         className={clsx(
-                          "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-opacity hover:opacity-90",
+                          "inline-flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-medium transition-opacity hover:opacity-90",
                           deck.totalCards === 0
                             ? "pointer-events-none border border-border bg-bg text-ink-tertiary opacity-50"
                             : deck.dueCount > 0
@@ -404,7 +408,7 @@ export function DeckDashboard({
                               : "border border-border bg-bg text-ink hover:border-border-strong"
                         )}
                       >
-                        <BookOpen className="h-3.5 w-3.5" />
+                        <BookOpen className="h-3.5 w-3.5 shrink-0" />
                         {deck.dueCount > 0
                           ? `Study (${deck.dueCount})`
                           : "Cram Deck"}
@@ -412,7 +416,7 @@ export function DeckDashboard({
 
                       <Link
                         href={`/decks/${deck.id}`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-border bg-bg px-3 py-2 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                        className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-border bg-bg px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                         Cards

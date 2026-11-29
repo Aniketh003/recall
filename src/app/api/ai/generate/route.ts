@@ -8,12 +8,22 @@ import {
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 
+const VALID_STYLES = new Set<GenerateStyle>([
+  "concise",
+  "medical",
+  "architecture",
+  "technical",
+  "exam",
+]);
+
 const JsonGenerateSchema = z.object({
   mode: z.enum(["topic", "notes", "pdf"]).default("topic"),
   topic: z.string().optional(),
   notes: z.string().optional(),
   count: z.number().int().min(1).max(30).default(10),
-  style: z.enum(["concise", "technical", "exam"]).default("concise"),
+  style: z
+    .enum(["concise", "medical", "architecture", "technical", "exam"])
+    .default("concise"),
 });
 
 export async function POST(request: Request) {
@@ -37,8 +47,9 @@ export async function POST(request: Request) {
       const rawCount = Number(form.get("count") ?? 10);
       count = Number.isFinite(rawCount) ? Math.min(30, Math.max(1, rawCount)) : 10;
       const rawStyle = String(form.get("style") ?? "concise");
-      style =
-        rawStyle === "technical" || rawStyle === "exam" ? rawStyle : "concise";
+      style = VALID_STYLES.has(rawStyle as GenerateStyle)
+        ? (rawStyle as GenerateStyle)
+        : "concise";
 
       const file = form.get("file");
       if (mode === "pdf") {

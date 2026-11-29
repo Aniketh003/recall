@@ -2,7 +2,12 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
 
 export type GenerateMode = "topic" | "notes" | "pdf";
-export type GenerateStyle = "concise" | "technical" | "exam";
+export type GenerateStyle =
+  | "concise"
+  | "medical"
+  | "architecture"
+  | "technical"
+  | "exam";
 
 export interface GenerateCardsInput {
   mode: GenerateMode;
@@ -35,6 +40,10 @@ const GeneratedResponseSchema = z.object({
 const STYLE_GUIDANCE: Record<GenerateStyle, string> = {
   concise:
     "Keep fronts short, specific questions or prompts, and keep backs punchy (1-3 crisp bullets or 1-2 sentences) optimized for fast active recall.",
+  medical:
+    "Tailor for medical/clinical students (USMLE/MBBS/anatomy): use high-yield clinical vignettes, pathophysiology, mechanisms of action, first-line vs contraindicated treatments, and key differentiators. Use {{c1::key term::hint}} cloze syntax selectively when helpful.",
+  architecture:
+    "Tailor for architecture & design students: emphasize precedent buildings, architect & era, structural systems, material tectonics, spatial typology, daylighting/circulation, and key span or code rules.",
   technical:
     "Include precise technical details, fenced code blocks with language tags (```ts, ```py, ```sql, etc.) when code helps, and LaTeX math ($...$ or $$...$$) for formulas or complexity.",
   exam:

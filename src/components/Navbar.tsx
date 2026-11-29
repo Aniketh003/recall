@@ -64,12 +64,19 @@ export function Navbar({
             <span className="font-serif text-xl tracking-tight">Recall</span>
           </Link>
 
+          <div className="flex items-center gap-1.5 sm:hidden">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 font-mono text-[10px] text-ink-secondary">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+              {totalDue} due
+            </span>
+          </div>
+
           <div className="hidden items-center gap-2 sm:flex">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
               <Flame className="h-3 w-3 text-amber-400" />
               {streakDays}d streak
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               {totalDue} due
             </span>
@@ -96,7 +103,8 @@ export function Navbar({
             <button
               type="button"
               onClick={onOpenMix}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover sm:h-8"
+              aria-label="Mix decks"
             >
               <Shuffle className="h-3.5 w-3.5 text-ink-secondary" />
               <span className="hidden sm:inline">Mix Decks</span>
@@ -107,7 +115,8 @@ export function Navbar({
             <button
               type="button"
               onClick={onOpenImport}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover sm:h-8"
+              aria-label="Import cards"
             >
               <Upload className="h-3.5 w-3.5 text-ink-secondary" />
               <span className="hidden sm:inline">Import</span>
@@ -118,7 +127,8 @@ export function Navbar({
             <button
               type="button"
               onClick={onOpenAi}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-90"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-2.5 text-xs font-medium text-white shadow-xs transition-opacity hover:opacity-90 sm:h-8"
+              aria-label="AI Generate"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">AI Generate</span>
@@ -130,7 +140,7 @@ export function Navbar({
             onClick={() =>
               setTheme(resolvedTheme === "dark" ? "light" : "dark")
             }
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink sm:h-8 sm:w-8"
             aria-label="Toggle theme"
           >
             {mounted ? (

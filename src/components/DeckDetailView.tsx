@@ -143,11 +143,11 @@ export function DeckDetailView({
             </Link>
 
             <div className="flex flex-wrap items-center gap-3">
-              <span className={clsx("h-3 w-3 rounded-full", accent.dot)} />
+              <span className={clsx("h-3 w-3 shrink-0 rounded-full", accent.dot)} />
               <h1 className="font-serif text-3xl tracking-tight sm:text-4xl">
                 {deck.name}
               </h1>
-              <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-xs text-ink-secondary">
+              <span className="whitespace-nowrap rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-xs text-ink-secondary tabular-nums">
                 {cards.length} cards
               </span>
             </div>
@@ -163,7 +163,7 @@ export function DeckDetailView({
             <Link
               href={`/decks/${deck.id}/study`}
               className={clsx(
-                "inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90",
+                "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-xs font-medium transition-opacity hover:opacity-90",
                 cards.length === 0
                   ? "pointer-events-none bg-surface-elevated text-ink-tertiary opacity-50"
                   : "bg-accent text-white"
@@ -176,7 +176,7 @@ export function DeckDetailView({
             <Link
               href={`/decks/${deck.id}/study?mode=cram`}
               className={clsx(
-                "inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover",
+                "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover",
                 cards.length === 0 && "pointer-events-none opacity-50"
               )}
             >
@@ -187,7 +187,7 @@ export function DeckDetailView({
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover"
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover"
             >
               <Upload className="h-3.5 w-3.5 text-ink-secondary" />
               Import
@@ -197,7 +197,7 @@ export function DeckDetailView({
               <button
                 type="button"
                 onClick={() => setExportOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover"
+                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover"
               >
                 <Download className="h-3.5 w-3.5 text-ink-secondary" />
                 Export
@@ -351,21 +351,21 @@ export function DeckDetailView({
                     <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
                       Front
                     </span>
-                    <CardRenderer content={card.front} compact />
+                    <CardRenderer content={card.front} side="front" compact />
                   </div>
 
                   <div className="min-w-0 border-t border-border pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
                     <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
                       Back
                     </span>
-                    <CardRenderer content={card.back} compact />
+                    <CardRenderer content={card.back} side="back" compact />
                   </div>
 
                   <div className="flex items-center justify-between gap-3 md:flex-col md:items-end">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={clsx(
-                          "rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium",
+                          "whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium",
                           badgeStyle
                         )}
                       >
