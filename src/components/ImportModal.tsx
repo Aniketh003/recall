@@ -4,16 +4,22 @@ import {
   AlertCircle,
   Check,
   Download,
+  ExternalLink,
   FileText,
+  Image as ImageIcon,
+  Layers,
   Loader2,
+  Package,
   Plus,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CardRenderer } from "@/components/CardRenderer";
+import { parseApkgFile, type ApkgParseResult } from "@/lib/apkg-parser";
 import {
   parseImportContent,
   type ImportDelimiter,
+  type ParsedCard,
 } from "@/lib/import-parser";
 import type { DeckSummary } from "@/lib/types";
 import { clsx } from "clsx";
@@ -34,6 +40,35 @@ const DELIMITERS: Array<{ value: ImportDelimiter; label: string }> = [
   { value: "pipe", label: "Pipe (|)" },
   { value: "colon", label: "Double colon (::)" },
 ];
+
+const MAX_CHUNK_CARDS = 40;
+const MAX_CHUNK_BYTES = 1_200_000;
+
+function chunkCardsForUpload(cards: ParsedCard[]): ParsedCard[][] {
+  const chunks: ParsedCard[][] = [];
+  let current: ParsedCard[] = [];
+  let currentBytes = 0;
+
+  for (const card of cards) {
+    const estimatedBytes = card.front.length + card.back.length + card.tags.join(",").length + 64;
+    const exceedsCards = current.length >= MAX_CHUNK_CARDS;
+    const exceedsBytes = current.length > 0 && currentBytes + estimatedBytes > MAX_CHUNK_BYTES;
+
+    if (exceedsCards || exceedsBytes) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+
+    current.push(card);
+    currentBytes += estimatedBytes;
+  }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
 
 export function ImportModal(props: ImportModalProps) {
   if (!props.open) return null;
@@ -69,16 +104,61 @@ function ImportModalInner({
   const [showAllPreview, setShowAllPreview] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [apkgResult, setApkgResult] = useState<ApkgParseResult | null>(null);
+  const [parsingApkg, setParsingApkg] = useState<{
+    stage: string;
+    percent: number;
+  } | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const parsed = useMemo(
+  const textParsed = useMemo(
     () => parseImportContent(rawText, delimiter),
     [rawText, delimiter]
   );
 
+  const activeCards = apkgResult ? apkgResult.cards : textParsed.cards;
+  const activeFormat = apkgResult ? apkgResult.format : textParsed.format;
+  const activeWarnings = apkgResult ? apkgResult.warnings : textParsed.warnings;
+  const hasParsedContent = Boolean(apkgResult || rawText.trim());
+
   async function handleFile(file: File) {
     setError(null);
     setFileName(file.name);
+    setShowAllPreview(false);
+
+    if (file.name.toLowerCase().endsWith(".apkg")) {
+      setRawText("");
+      setApkgResult(null);
+      setParsingApkg({ stage: "Opening .apkg archive...", percent: 5 });
+
+      try {
+        const result = await parseApkgFile(file, (stage, percent) => {
+          setParsingApkg({ stage, percent });
+        });
+        setApkgResult(result);
+        setNewDeckName(result.deckName);
+        if (!defaultDeckId) {
+          setTargetMode("new");
+        }
+      } catch (err) {
+        setApkgResult(null);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not parse this Anki .apkg package."
+        );
+      } finally {
+        setParsingApkg(null);
+      }
+      return;
+    }
+
+    setApkgResult(null);
+    setParsingApkg(null);
     const text = await file.text();
     setRawText(text);
     if (!newDeckName && targetMode === "new") {
@@ -87,7 +167,7 @@ function ImportModalInner({
   }
 
   async function handleImport() {
-    if (parsed.cards.length === 0) {
+    if (activeCards.length === 0) {
       setError("No valid front/back cards were parsed yet.");
       return;
     }
@@ -102,46 +182,70 @@ function ImportModalInner({
 
     setImporting(true);
     setError(null);
+    setUploadProgress({ done: 0, total: activeCards.length });
 
     try {
-      const res = await fetch("/api/cards/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          deckId: targetMode === "existing" ? selectedDeckId : undefined,
-          newDeck:
-            targetMode === "new"
-              ? { name: newDeckName.trim(), accent: "indigo" }
-              : undefined,
-          skipDuplicates,
-          cards: parsed.cards,
-        }),
-      });
+      const chunks = chunkCardsForUpload(activeCards);
+      let resolvedDeckId = targetMode === "existing" ? selectedDeckId : "";
+      let totalInserted = 0;
+      let processedCount = 0;
 
-      const data = (await res.json()) as {
-        deckId?: string;
-        insertedCount?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.deckId) {
-        setError(data.error ?? "Failed to import cards.");
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+        const isFirstChunk = i === 0;
+
+        const res = await fetch("/api/cards/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            deckId: resolvedDeckId || undefined,
+            newDeck:
+              isFirstChunk && targetMode === "new"
+                ? { name: newDeckName.trim(), accent: "indigo" }
+                : undefined,
+            skipDuplicates,
+            cards: chunk,
+          }),
+        });
+
+        const data = (await res.json()) as {
+          deckId?: string;
+          insertedCount?: number;
+          error?: string;
+        };
+
+        if (!res.ok || !data.deckId) {
+          setError(data.error ?? "Failed to import cards.");
+          return;
+        }
+
+        resolvedDeckId = data.deckId;
+        totalInserted += data.insertedCount ?? chunk.length;
+        processedCount += chunk.length;
+        setUploadProgress({ done: processedCount, total: activeCards.length });
+      }
+
+      if (!resolvedDeckId) {
+        setError("Failed to determine destination deck.");
         return;
       }
 
-      onImported(data.deckId, data.insertedCount ?? parsed.cards.length);
+      onImported(resolvedDeckId, totalInserted);
       setRawText("");
       setFileName(null);
+      setApkgResult(null);
       onClose();
     } catch {
       setError("Network error while importing cards.");
     } finally {
       setImporting(false);
+      setUploadProgress(null);
     }
   }
 
   const previewCards = showAllPreview
-    ? parsed.cards
-    : parsed.cards.slice(0, 6);
+    ? activeCards
+    : activeCards.slice(0, 6);
 
   return (
     <div
@@ -156,8 +260,8 @@ function ImportModalInner({
           <div>
             <h2 className="font-serif text-2xl tracking-tight">Import Cards</h2>
             <p className="text-xs text-ink-secondary">
-              Supports Anki exported `.txt` / `.tsv`, `.csv`, `.json`, or quick
-              pasted pairs.
+              Supports official Anki Shared Decks (`.apkg`), `.txt`/`.tsv`,
+              `.csv`, `.json`, or pasted pairs.
             </p>
           </div>
           <button
@@ -187,11 +291,15 @@ function ImportModalInner({
                     : "text-ink-secondary hover:text-ink"
                 )}
               >
-                Upload File
+                Upload File (.apkg / Text)
               </button>
               <button
                 type="button"
-                onClick={() => setTab("paste")}
+                onClick={() => {
+                  setTab("paste");
+                  setApkgResult(null);
+                  setFileName(null);
+                }}
                 className={clsx(
                   "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
                   tab === "paste"
@@ -203,74 +311,120 @@ function ImportModalInner({
               </button>
             </div>
 
-            <select
-              value={delimiter}
-              onChange={(e) => setDelimiter(e.target.value as ImportDelimiter)}
-              className="rounded-xl border border-border bg-bg px-3 py-1.5 text-xs text-ink outline-hidden focus:border-accent"
-              aria-label="Delimiter"
-            >
-              {DELIMITERS.map((d) => (
-                <option key={d.value} value={d.value}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
+            {!apkgResult && (
+              <select
+                value={delimiter}
+                onChange={(e) =>
+                  setDelimiter(e.target.value as ImportDelimiter)
+                }
+                className="rounded-xl border border-border bg-bg px-3 py-1.5 text-xs text-ink outline-hidden focus:border-accent"
+                aria-label="Delimiter"
+              >
+                {DELIMITERS.map((d) => (
+                  <option key={d.value} value={d.value}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {tab === "file" ? (
-            <label
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragging(false);
-                const f = e.dataTransfer.files?.[0];
-                if (f) void handleFile(f);
-              }}
-              className={clsx(
-                "flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-8 text-center transition-colors",
-                isDragging
-                  ? "border-accent bg-accent/5"
-                  : "border-border-strong bg-bg/60 hover:border-accent/60"
-              )}
-            >
-              <input
-                type="file"
-                accept=".txt,.tsv,.csv,.json,text/plain,text/csv,application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
+            <div className="space-y-2.5">
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  const f = e.dataTransfer.files?.[0];
                   if (f) void handleFile(f);
                 }}
-              />
-              {fileName ? (
-                <>
-                  <FileText className="mb-2 h-7 w-7 text-accent" />
-                  <p className="text-sm font-medium text-ink">{fileName}</p>
-                  <p className="mt-1 text-xs text-ink-secondary">
-                    Drop another file or click to replace
-                  </p>
-                </>
-              ) : (
-                <>
-                  <Download className="mb-2 h-7 w-7 text-ink-secondary" />
-                  <p className="text-sm font-medium text-ink">
-                    Drop your Anki `.txt`, `.tsv`, `.csv`, or `.json` file here
-                  </p>
-                  <p className="mt-1 text-xs text-ink-secondary">
-                    In desktop Anki: File → Export → Notes in Plain Text (.txt)
-                  </p>
-                </>
-              )}
-            </label>
+                className={clsx(
+                  "flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-7 text-center transition-colors",
+                  isDragging
+                    ? "border-accent bg-accent/5"
+                    : "border-border-strong bg-bg/60 hover:border-accent/60"
+                )}
+              >
+                <input
+                  type="file"
+                  accept=".apkg,.txt,.tsv,.csv,.json,application/zip,text/plain,text/csv,application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleFile(f);
+                  }}
+                />
+                {parsingApkg ? (
+                  <>
+                    <Loader2 className="mb-2 h-7 w-7 animate-spin text-accent" />
+                    <p className="text-sm font-medium text-ink">{fileName}</p>
+                    <p className="mt-1 text-xs text-ink-secondary">
+                      {parsingApkg.stage}
+                    </p>
+                    <div className="mt-3 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-surface-hover">
+                      <div
+                        className="h-full rounded-full bg-accent transition-all duration-200"
+                        style={{ width: `${parsingApkg.percent}%` }}
+                      />
+                    </div>
+                  </>
+                ) : fileName ? (
+                  <>
+                    {apkgResult ? (
+                      <Package className="mb-2 h-7 w-7 text-accent" />
+                    ) : (
+                      <FileText className="mb-2 h-7 w-7 text-accent" />
+                    )}
+                    <p className="text-sm font-medium text-ink">{fileName}</p>
+                    <p className="mt-1 text-xs text-ink-secondary">
+                      Drop another file or click to replace
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Download className="mb-2 h-7 w-7 text-ink-secondary" />
+                    <p className="text-sm font-medium text-ink">
+                      Drop an Anki `.apkg` deck, `.txt`, `.tsv`, `.csv`, or
+                      `.json` file here
+                    </p>
+                    <p className="mt-1 text-xs text-ink-secondary">
+                      Works seamlessly with AnkiWeb shared decks (images,
+                      cloze, tags, and `.anki21b` supported)
+                    </p>
+                  </>
+                )}
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-ink-tertiary">
+                <span>
+                  Parsed directly in your browser before uploading in fast
+                  batches.
+                </span>
+                <a
+                  href="https://ankiweb.net/shared/decks"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                >
+                  Browse official AnkiWeb shared decks
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
           ) : (
             <textarea
               rows={6}
               value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
+              onChange={(e) => {
+                setApkgResult(null);
+                setRawText(e.target.value);
+              }}
               placeholder={`Paste cards — one per line (Tab, ::, |, CSV, or JSON array):\nWhat is idempotency? :: Repeating a request produces the same state\nWhat is LRU? :: Least Recently Used cache eviction policy`}
               className="w-full rounded-xl border border-border bg-bg p-3.5 font-mono text-xs text-ink outline-hidden transition-colors focus:border-accent"
             />
@@ -347,21 +501,59 @@ function ImportModalInner({
             </label>
           </div>
 
+          {/* Upload Progress */}
+          {uploadProgress && (
+            <div className="rounded-xl border border-accent/30 bg-accent/5 px-4 py-3">
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="font-medium text-ink">
+                  Uploading cards to Recall...
+                </span>
+                <span className="font-mono text-ink-secondary">
+                  {uploadProgress.done} / {uploadProgress.total}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-hover">
+                <div
+                  className="h-full rounded-full bg-accent transition-all duration-200"
+                  style={{
+                    width: `${Math.round(
+                      (uploadProgress.done / Math.max(1, uploadProgress.total)) *
+                        100
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Parsed Preview */}
-          {rawText.trim() && (
+          {hasParsedContent && (
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-500 dark:text-emerald-300">
                     <Check className="h-3 w-3" />
-                    {parsed.cards.length} cards ready
+                    {activeCards.length} cards ready
                   </span>
                   <span className="font-mono text-[11px] uppercase text-ink-tertiary">
-                    Format: {parsed.format}
+                    Format: {activeFormat}
                   </span>
+                  {apkgResult && apkgResult.imageCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
+                      <ImageIcon className="h-3 w-3 text-accent" />
+                      {apkgResult.imageCount} diagram
+                      {apkgResult.imageCount === 1 ? "" : "s"} embedded
+                    </span>
+                  )}
+                  {apkgResult && apkgResult.subDeckCount > 1 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
+                      <Layers className="h-3 w-3 text-accent" />
+                      {apkgResult.subDeckCount} sub-decks
+                    </span>
+                  )}
                 </div>
 
-                {parsed.cards.length > 6 && (
+                {activeCards.length > 6 && (
                   <button
                     type="button"
                     onClick={() => setShowAllPreview((v) => !v)}
@@ -369,12 +561,12 @@ function ImportModalInner({
                   >
                     {showAllPreview
                       ? "Show fewer"
-                      : `Preview all ${parsed.cards.length}`}
+                      : `Preview all ${activeCards.length}`}
                   </button>
                 )}
               </div>
 
-              {parsed.warnings.map((w, idx) => (
+              {activeWarnings.map((w, idx) => (
                 <div
                   key={idx}
                   className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-300"
@@ -394,13 +586,17 @@ function ImportModalInner({
                       <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
                         Front
                       </span>
-                      <CardRenderer content={card.front} compact />
+                      <CardRenderer
+                        content={card.front}
+                        side="front"
+                        compact
+                      />
                     </div>
                     <div className="min-w-0 border-t border-border pt-2 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
                       <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
                         Back
                       </span>
-                      <CardRenderer content={card.back} compact />
+                      <CardRenderer content={card.back} side="back" compact />
                     </div>
                   </div>
                 ))}
@@ -425,14 +621,16 @@ function ImportModalInner({
           </button>
           <button
             type="button"
-            disabled={importing || parsed.cards.length === 0}
+            disabled={importing || Boolean(parsingApkg) || activeCards.length === 0}
             onClick={handleImport}
             className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {importing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {importing
-              ? "Importing..."
-              : `Import ${parsed.cards.length} Card${parsed.cards.length === 1 ? "" : "s"}`}
+            {importing && uploadProgress
+              ? `Importing ${uploadProgress.done} / ${uploadProgress.total}...`
+              : importing
+                ? "Importing..."
+                : `Import ${activeCards.length} Card${activeCards.length === 1 ? "" : "s"}`}
           </button>
         </div>
       </div>

@@ -10,6 +10,7 @@ const PUBLIC_PATHS = [
   "/api/auth/",
   "/api/health",
   "/manifest.webmanifest",
+  "/sql-wasm.wasm",
 ];
 
 export async function proxy(request: NextRequest) {

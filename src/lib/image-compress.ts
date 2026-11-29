@@ -1,16 +1,32 @@
-export async function compressImageToDataUrl(
-  file: File,
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Could not read image data."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Could not read image data."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function compressBlobToDataUrl(
+  blob: Blob,
   maxDim = 1200,
   quality = 0.82
 ): Promise<string> {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("Please select an image file.");
-  }
-  if (file.size > 15 * 1024 * 1024) {
+  if (blob.size > 15 * 1024 * 1024) {
     throw new Error("Image must be 15 MB or smaller.");
   }
 
-  const objectUrl = URL.createObjectURL(file);
+  if (blob.type === "image/gif" && blob.size <= 300 * 1024) {
+    return readBlobAsDataUrl(blob);
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -19,7 +35,10 @@ export async function compressImageToDataUrl(
       el.src = objectUrl;
     });
 
-    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(
+      1,
+      maxDim / Math.max(img.naturalWidth, img.naturalHeight)
+    );
     const width = Math.max(1, Math.round(img.naturalWidth * scale));
     const height = Math.max(1, Math.round(img.naturalHeight * scale));
 
@@ -40,4 +59,15 @@ export async function compressImageToDataUrl(
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+export async function compressImageToDataUrl(
+  file: File,
+  maxDim = 1200,
+  quality = 0.82
+): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please select an image file.");
+  }
+  return compressBlobToDataUrl(file, maxDim, quality);
 }

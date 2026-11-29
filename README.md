@@ -17,7 +17,7 @@ Powered by **Next.js 16 (App Router)**, **Tailwind CSS v4**, **MongoDB Atlas**, 
   - **Inline Cloze Recall** (`{{c1::answer::hint}}` masked on Front, revealed on Back)
   - **Diagram Upload / Clipboard Paste + Zoom Lightbox** (automatic client-side WebP/JPEG compression for anatomy plates, ECG strips, floor plans, and structural details)
   - **Adjustable Study Font Size** (`A` toggle: `sm` / `md` / `lg`)
-- **Import & Export** — Drag-and-drop or paste **Anki `.txt`/`.tsv`** (strips `#separator:` headers and converts basic HTML), **RFC-4180 `.csv`**, **`.json`**, or custom-delimited pairs (`::`, `|`, `;`, Tab).
+- **Import & Export** — Drag-and-drop **official Anki Shared Decks (`.apkg`)** (client-side SQLite + Zstd `.anki21b` support, embedded compressed diagrams, Cloze cards, and sub-deck tags) as well as **Anki `.txt`/`.tsv`**, **RFC-4180 `.csv`**, **`.json`**, or custom-delimited pairs (`::`, `|`, `;`, Tab).
 - **Built-in Gemini AI Flashcard Generator** — Generate cards from a **Topic**, **Pasted Notes**, or **PDF Upload** (up to 15 MB) with domain-tuned presets (**Concise Recall**, **Medical / Clinical**, **Architecture / Design**, **Engineering / CS**, **Exam Q&A**) and an interactive review step before saving.
 - **Personal Passcode Lock** — Optional HMAC-SHA256 `HttpOnly` cookie gate (`APP_PASSCODE`) protecting all pages and API routes while keeping `/api/health` open for uptime checks.
 
