@@ -6,6 +6,16 @@ export type DeckAccent =
   | "sky"
   | "violet";
 
+export interface DeckFolderNode {
+  name: string;
+  path: string;
+  totalCards: number;
+  newCount: number;
+  learningCount: number;
+  dueCount: number;
+  children: DeckFolderNode[];
+}
+
 export interface DeckSummary {
   id: string;
   name: string;
@@ -19,6 +29,7 @@ export interface DeckSummary {
   learningCount: number;
   masteredCount: number;
   dueCount: number;
+  folders?: DeckFolderNode[];
 }
 
 export interface Flashcard {
@@ -27,6 +38,7 @@ export interface Flashcard {
   front: string;
   back: string;
   tags: string[];
+  subdeck?: string;
   state: number; // 0=New, 1=Learning, 2=Review, 3=Relearning
   due: string;
   stability: number;

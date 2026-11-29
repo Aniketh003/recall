@@ -23,6 +23,7 @@ export function serializeCard(doc: CardDoc): Flashcard {
     front: doc.front,
     back: doc.back,
     tags: doc.tags ?? [],
+    subdeck: doc.subdeck ?? "",
     state: doc.state,
     due: doc.due.toISOString(),
     stability: doc.stability,

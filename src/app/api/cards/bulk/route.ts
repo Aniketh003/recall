@@ -21,6 +21,7 @@ const BulkCardsSchema = z.object({
         front: z.string().trim().min(1),
         back: z.string().trim().min(1),
         tags: z.array(z.string().trim()).optional().default([]),
+        subdeck: z.string().trim().max(300).optional().default(""),
       })
     )
     .min(1, "At least one card is required")
@@ -107,6 +108,7 @@ export async function POST(request: Request) {
           .map((t) => t.toLowerCase())
           .filter(Boolean)
           .slice(0, 12),
+        ...(item.subdeck ? { subdeck: item.subdeck } : {}),
         state: 0,
         due: now,
         stability: 0,

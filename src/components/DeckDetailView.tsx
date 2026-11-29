@@ -3,8 +3,11 @@
 import { clsx } from "clsx";
 import {
   BookOpen,
+  ChevronDown,
   ChevronRight,
   Download,
+  Folder,
+  FolderOpen,
   Layers,
   Loader2,
   Pencil,
@@ -13,6 +16,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -22,6 +26,7 @@ import { AppShell } from "@/components/AppShell";
 import { CardEditModal } from "@/components/CardEditModal";
 import { CardRenderer } from "@/components/CardRenderer";
 import { DeckModal } from "@/components/DeckModal";
+import { FolderTree } from "@/components/FolderTree";
 import { ImportModal } from "@/components/ImportModal";
 import { MixDecksModal } from "@/components/MixDecksModal";
 import { QuickAddBar } from "@/components/QuickAddBar";
@@ -48,6 +53,7 @@ interface DeckDetailViewProps {
   initialTotalMatching: number;
   initialNextOffset: number;
   initialHasMore: boolean;
+  initialSubdeck?: string | null;
   allDecks: DeckSummary[];
   streakDays: number;
   reviewedToday: number;
@@ -67,6 +73,7 @@ export function DeckDetailView({
   initialTotalMatching,
   initialNextOffset,
   initialHasMore,
+  initialSubdeck = null,
   allDecks,
   streakDays,
   reviewedToday,
@@ -86,6 +93,12 @@ export function DeckDetailView({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<CardFilter>("all");
   const [sort, setSort] = useState<CardSort>("due");
+  const [selectedSubdeck, setSelectedSubdeck] = useState<string | null>(
+    initialSubdeck
+  );
+  const [foldersOpen, setFoldersOpen] = useState(
+    () => Boolean(initialDeck.folders && initialDeck.folders.length > 0)
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [loadingQuery, setLoadingQuery] = useState(false);
@@ -177,6 +190,7 @@ export function DeckDetailView({
       qVal,
       filterVal,
       sortVal,
+      subdeckVal,
       offsetVal,
       append,
       isRefresh,
@@ -184,6 +198,7 @@ export function DeckDetailView({
       qVal: string;
       filterVal: CardFilter;
       sortVal: CardSort;
+      subdeckVal?: string | null;
       offsetVal: number;
       append: boolean;
       isRefresh?: boolean;
@@ -208,6 +223,9 @@ export function DeckDetailView({
         });
         if (qVal.trim()) params.set("q", qVal.trim());
         if (filterVal !== "all") params.set("filter", filterVal);
+        const effectiveSubdeck =
+          subdeckVal === undefined ? selectedSubdeck : subdeckVal;
+        if (effectiveSubdeck) params.set("subdeck", effectiveSubdeck);
 
         const res = await fetch(
           `/api/decks/${deck.id}?${params.toString()}`,
@@ -251,7 +269,7 @@ export function DeckDetailView({
         else setLoadingQuery(false);
       }
     },
-    [deck.id, toast]
+    [deck.id, selectedSubdeck, toast]
   );
 
   const refreshDeck = useCallback(async () => {
@@ -260,6 +278,7 @@ export function DeckDetailView({
         qVal: search,
         filterVal: filter,
         sortVal: sort,
+        subdeckVal: selectedSubdeck,
         offsetVal: 0,
         append: false,
         isRefresh: true,
@@ -270,7 +289,25 @@ export function DeckDetailView({
       const d = (await decksRes.json()) as { decks: DeckSummary[] };
       setDecksList(d.decks);
     }
-  }, [fetchCardsPage, filter, search, sort]);
+  }, [fetchCardsPage, filter, search, selectedSubdeck, sort]);
+
+  function handleSelectSubdeck(nextSubdeck: string | null) {
+    setSelectedSubdeck(nextSubdeck);
+    if (typeof window !== "undefined") {
+      const nextUrl = nextSubdeck
+        ? `/decks/${deck.id}?subdeck=${encodeURIComponent(nextSubdeck)}`
+        : `/decks/${deck.id}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
+    void fetchCardsPage({
+      qVal: search,
+      filterVal: filter,
+      sortVal: sort,
+      subdeckVal: nextSubdeck,
+      offsetVal: 0,
+      append: false,
+    });
+  }
 
   function handleSearchChange(nextSearch: string) {
     setSearch(nextSearch);
@@ -282,6 +319,7 @@ export function DeckDetailView({
         qVal: nextSearch,
         filterVal: filter,
         sortVal: sort,
+        subdeckVal: selectedSubdeck,
         offsetVal: 0,
         append: false,
       });
@@ -294,6 +332,7 @@ export function DeckDetailView({
       qVal: search,
       filterVal: nextFilter,
       sortVal: sort,
+      subdeckVal: selectedSubdeck,
       offsetVal: 0,
       append: false,
     });
@@ -305,6 +344,7 @@ export function DeckDetailView({
       qVal: search,
       filterVal: filter,
       sortVal: nextSort,
+      subdeckVal: selectedSubdeck,
       offsetVal: 0,
       append: false,
     });
@@ -336,15 +376,18 @@ export function DeckDetailView({
     setExporting(true);
     try {
       let exportCards: Flashcard[];
-      if (!hasMore && !search.trim() && filter === "all") {
+      if (!hasMore && !search.trim() && filter === "all" && !selectedSubdeck) {
         exportCards = cards;
       } else {
         exportCards = [];
         let cursor = 0;
         let more = true;
+        const subdeckParam = selectedSubdeck
+          ? `&subdeck=${encodeURIComponent(selectedSubdeck)}`
+          : "";
         while (more) {
           const res = await fetch(
-            `/api/decks/${deck.id}?offset=${cursor}&limit=40&sort=due`
+            `/api/decks/${deck.id}?offset=${cursor}&limit=40&sort=due${subdeckParam}`
           );
           if (!res.ok) {
             throw new Error("Failed to fetch cards for export");
@@ -493,7 +536,11 @@ export function DeckDetailView({
 
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/decks/${deck.id}/study`}
+                href={
+                  selectedSubdeck
+                    ? `/decks/${deck.id}/study?subdeck=${encodeURIComponent(selectedSubdeck)}`
+                    : `/decks/${deck.id}/study`
+                }
                 className={clsx(
                   "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-4 text-xs font-medium transition-colors",
                   deck.totalCards === 0
@@ -504,11 +551,15 @@ export function DeckDetailView({
                 )}
               >
                 <BookOpen className="h-3.5 w-3.5" />
-                Study Due ({deck.dueCount})
+                {selectedSubdeck ? "Study Folder" : `Study Due (${deck.dueCount})`}
               </Link>
 
               <Link
-                href={`/decks/${deck.id}/study?mode=cram`}
+                href={
+                  selectedSubdeck
+                    ? `/decks/${deck.id}/study?mode=cram&subdeck=${encodeURIComponent(selectedSubdeck)}`
+                    : `/decks/${deck.id}/study?mode=cram`
+                }
                 className={clsx(
                   "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-xs font-medium transition-colors",
                   deck.totalCards === 0
@@ -519,7 +570,7 @@ export function DeckDetailView({
                 )}
               >
                 <Layers className="h-3.5 w-3.5" />
-                Cram All
+                {selectedSubdeck ? "Cram Folder" : "Cram All"}
               </Link>
 
               <Button
@@ -592,6 +643,92 @@ export function DeckDetailView({
             </div>
           </div>
         </section>
+
+        {/* Sub-deck Folder Hierarchy */}
+        {deck.folders && deck.folders.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setFoldersOpen((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-2 text-left text-xs font-medium text-ink transition-colors hover:text-accent"
+              >
+                {foldersOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 text-ink-tertiary" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 text-ink-tertiary" />
+                )}
+                <FolderOpen className="h-3.5 w-3.5 text-accent" />
+                <span className="font-mono text-[11px] uppercase tracking-wider">
+                  Folders ({deck.folders.length})
+                </span>
+              </button>
+
+              {selectedSubdeck && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectSubdeck(null)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 font-mono text-[10px] text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+                >
+                  <X className="h-3 w-3" />
+                  Clear folder filter
+                </button>
+              )}
+            </div>
+
+            {foldersOpen && (
+              <FolderTree
+                deckId={deck.id}
+                folders={deck.folders}
+                mode="detail"
+                activeSubdeck={selectedSubdeck}
+                onSelectSubdeck={handleSelectSubdeck}
+              />
+            )}
+          </section>
+        )}
+
+        {/* Active Folder Banner */}
+        {selectedSubdeck && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/35 bg-accent/8 px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-ink">
+              <Folder className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
+                Folder:
+              </span>
+              <span className="truncate font-medium">
+                {selectedSubdeck.replace(/::/g, " / ")}
+              </span>
+              <span className="shrink-0 font-mono text-[11px] text-ink-secondary tabular-nums">
+                ({totalMatching} cards)
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Link
+                href={`/decks/${deck.id}/study?subdeck=${encodeURIComponent(selectedSubdeck)}`}
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-accent-strong px-2.5 text-[11px] font-medium text-white transition-opacity hover:opacity-90"
+              >
+                <BookOpen className="h-3 w-3" />
+                Study Folder
+              </Link>
+              <Link
+                href={`/decks/${deck.id}/study?mode=cram&subdeck=${encodeURIComponent(selectedSubdeck)}`}
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-[11px] font-medium text-ink transition-colors hover:border-border-strong"
+              >
+                <Layers className="h-3 w-3" />
+                Cram
+              </Link>
+              <button
+                type="button"
+                onClick={() => handleSelectSubdeck(null)}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border bg-bg px-2 text-[11px] text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+              >
+                All cards
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Inline Quick-Add */}
         <QuickAddBar
@@ -718,10 +855,15 @@ export function DeckDetailView({
                   onClick={() => {
                     setSearch("");
                     setFilter("all");
+                    setSelectedSubdeck(null);
+                    if (typeof window !== "undefined") {
+                      window.history.replaceState(null, "", `/decks/${deck.id}`);
+                    }
                     void fetchCardsPage({
                       qVal: "",
                       filterVal: "all",
                       sortVal: sort,
+                      subdeckVal: null,
                       offsetVal: 0,
                       append: false,
                     });
@@ -766,8 +908,23 @@ export function DeckDetailView({
                     </div>
 
                     <div className="flex items-center justify-between gap-3 md:flex-col md:items-end">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <Badge variant={badgeVariant}>{badge.label}</Badge>
+                        {card.subdeck && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSelectSubdeck(card.subdeck ?? null)
+                            }
+                            className="inline-flex max-w-[190px] cursor-pointer items-center gap-1 truncate rounded-full border border-border bg-bg px-2 py-0.5 font-mono text-[10px] text-ink-secondary transition-colors hover:border-accent/40 hover:text-accent"
+                            title={card.subdeck.replace(/::/g, " / ")}
+                          >
+                            <Folder className="h-2.5 w-2.5 shrink-0" />
+                            <span className="truncate">
+                              {card.subdeck.replace(/::/g, " / ")}
+                            </span>
+                          </button>
+                        )}
                         {card.tags.slice(0, 2).map((tag) => (
                           <span
                             key={tag}
@@ -815,6 +972,7 @@ export function DeckDetailView({
                       qVal: search,
                       filterVal: filter,
                       sortVal: sort,
+                      subdeckVal: selectedSubdeck,
                       offsetVal: nextOffset,
                       append: true,
                     })

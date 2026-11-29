@@ -50,6 +50,7 @@ interface StudySessionProps {
   initialRemainingIds?: string[];
   allCardsCount: number;
   mode: "study" | "cram";
+  subdeck?: string;
   backHref?: string;
   isShuffled?: boolean;
 }
@@ -80,6 +81,7 @@ export function StudySession({
   initialRemainingIds = [],
   allCardsCount,
   mode,
+  subdeck,
   backHref: backHrefProp,
   isShuffled = false,
 }: StudySessionProps) {
@@ -457,6 +459,15 @@ export function StudySession({
                 ? "Mixed FSRS"
                 : "FSRS"}
           </Badge>
+
+          {subdeck && (
+            <span
+              className="hidden max-w-[220px] truncate rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-ink-secondary sm:inline-block"
+              title={subdeck.replace(/::/g, " / ")}
+            >
+              {subdeck.replace(/::/g, " / ")}
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -681,11 +692,15 @@ export function StudySession({
 
               {!isMultiDeck && allCardsCount > 0 && activeDecks[0] && (
                 <Link
-                  href={`/decks/${activeDecks[0].id}/study?mode=cram`}
+                  href={
+                    subdeck
+                      ? `/decks/${activeDecks[0].id}/study?mode=cram&subdeck=${encodeURIComponent(subdeck)}`
+                      : `/decks/${activeDecks[0].id}/study?mode=cram`
+                  }
                   className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-4 py-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong"
                 >
                   <Layers className="h-3.5 w-3.5" />
-                  Cram All Cards
+                  {subdeck ? "Cram This Folder" : "Cram All Cards"}
                 </Link>
               )}
 

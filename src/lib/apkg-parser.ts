@@ -722,6 +722,21 @@ function buildSubdeckTags(
   return tail.map((p) => p.toLowerCase().replace(/\s+/g, "-"));
 }
 
+function buildSubdeckPath(
+  fullDeckName: string | undefined,
+  rootDeckName: string
+): string {
+  if (!fullDeckName || fullDeckName.toLowerCase() === "default") return "";
+  const parts = fullDeckName
+    .split("::")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1 && parts[0] === rootDeckName) return "";
+  const tail = parts[0] === rootDeckName ? parts.slice(1) : parts;
+  return tail.join("::");
+}
+
 function sanitizeTags(rawTags: string, extraTags: string[]): string[] {
   const merged = [
     ...rawTags
@@ -978,11 +993,14 @@ export async function parseApkgBuffer(
       if (!frontMd || !backMd) {
         skippedRows++;
       } else {
-        const subTags = buildSubdeckTags(decks.get(did), deckName);
+        const rawDeckFullName = decks.get(did);
+        const subTags = buildSubdeckTags(rawDeckFullName, deckName);
+        const subdeck = buildSubdeckPath(rawDeckFullName, deckName);
         cards.push({
           front: frontMd,
           back: backMd,
           tags: sanitizeTags(rawTags, subTags),
+          ...(subdeck ? { subdeck } : {}),
         });
       }
 

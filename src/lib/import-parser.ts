@@ -6,6 +6,7 @@ export interface ParsedCard {
   front: string;
   back: string;
   tags: string[];
+  subdeck?: string;
 }
 
 export interface ImportParseResult {

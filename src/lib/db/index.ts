@@ -120,6 +120,7 @@ async function ensureIndexesAndSeed(db: Db) {
   await Promise.all([
     cards.createIndex({ deckId: 1, due: 1 }),
     cards.createIndex({ deckId: 1, due: 1, createdAt: -1 }),
+    cards.createIndex({ deckId: 1, subdeck: 1, due: 1 }),
     cards.createIndex({ deckId: 1, createdAt: -1 }),
     cards.createIndex({ deckId: 1, state: 1 }),
     reviewLogs.createIndex({ reviewedAt: -1 }),

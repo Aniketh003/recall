@@ -28,6 +28,7 @@ export async function GET(
     const url = new URL(request.url);
     const q = url.searchParams.get("q") ?? undefined;
     const filter = url.searchParams.get("filter") ?? undefined;
+    const subdeck = url.searchParams.get("subdeck") ?? undefined;
     const sortParam = url.searchParams.get("sort");
     const sort =
       sortParam === "newest" || sortParam === "oldest" ? sortParam : "due";
@@ -48,6 +49,7 @@ export async function GET(
     const result = await getDeckWithCards(id, {
       q,
       filter,
+      subdeck,
       sort,
       mode,
       offset:

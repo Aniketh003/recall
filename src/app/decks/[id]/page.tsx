@@ -15,16 +15,21 @@ const UUID_REGEX =
 
 export default async function DeckPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ subdeck?: string }>;
 }) {
   const { id } = await params;
   if (!UUID_REGEX.test(id)) {
     notFound();
   }
 
+  const sp = await searchParams;
+  const subdeck = sp.subdeck?.trim() || undefined;
+
   const [detail, allDecks, stats, sessionRole] = await Promise.all([
-    getDeckWithCards(id, { limit: 24, offset: 0, sort: "due" }),
+    getDeckWithCards(id, { limit: 24, offset: 0, sort: "due", subdeck }),
     listDeckSummaries(),
     getStatsSummary(),
     getServerSessionRole(),
@@ -41,6 +46,7 @@ export default async function DeckPage({
       initialTotalMatching={detail.totalMatching}
       initialNextOffset={detail.nextOffset}
       initialHasMore={detail.hasMore}
+      initialSubdeck={subdeck ?? null}
       allDecks={allDecks}
       streakDays={stats.streakDays}
       reviewedToday={stats.reviewedToday}

@@ -10,6 +10,7 @@ const CreateCardSchema = z.object({
   front: z.string().trim().min(1, "Front side is required"),
   back: z.string().trim().min(1, "Back side is required"),
   tags: z.array(z.string().trim()).optional().default([]),
+  subdeck: z.string().trim().max(300).optional().default(""),
 });
 
 export async function POST(request: Request) {
@@ -44,6 +45,7 @@ export async function POST(request: Request) {
       front: parsed.data.front,
       back: parsed.data.back,
       tags: cleanTags,
+      ...(parsed.data.subdeck ? { subdeck: parsed.data.subdeck } : {}),
       state: 0,
       due: now,
       stability: 0,

@@ -3,7 +3,12 @@ import { getCollections } from "@/lib/db";
 import type { CardDoc, DeckDoc } from "@/lib/db/schema";
 import { normalizeAccent, serializeCard } from "@/lib/serializers";
 import { shuffleArray } from "@/lib/shuffle";
-import type { DeckSummary, Flashcard, StatsSummary } from "@/lib/types";
+import type {
+  DeckFolderNode,
+  DeckSummary,
+  Flashcard,
+  StatsSummary,
+} from "@/lib/types";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,6 +19,7 @@ const STUDY_INITIAL_HYDRATE_LIMIT = 30;
 const CARD_SUMMARY_PROJECTION = {
   _id: 1,
   deckId: 1,
+  subdeck: 1,
   state: 1,
   reps: 1,
   scheduledDays: 1,
@@ -23,7 +29,14 @@ const CARD_SUMMARY_PROJECTION = {
 
 type CardMeta = Pick<
   CardDoc,
-  "_id" | "deckId" | "state" | "reps" | "scheduledDays" | "due" | "createdAt"
+  | "_id"
+  | "deckId"
+  | "subdeck"
+  | "state"
+  | "reps"
+  | "scheduledDays"
+  | "due"
+  | "createdAt"
 >;
 
 function startOfTodayUtc(): Date {
@@ -35,6 +48,77 @@ function startOfTodayUtc(): Date {
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesSubdeck(
+  cardSubdeck: string | undefined,
+  targetSubdeck: string
+): boolean {
+  const norm = cardSubdeck?.trim();
+  if (!norm) return false;
+  return norm === targetSubdeck || norm.startsWith(`${targetSubdeck}::`);
+}
+
+function buildFolderTree(
+  deckCards: CardMeta[],
+  nowMs: number
+): DeckFolderNode[] {
+  const roots: DeckFolderNode[] = [];
+  const nodeMap = new Map<string, DeckFolderNode>();
+
+  for (const card of deckCards) {
+    const raw = card.subdeck?.trim();
+    if (!raw) continue;
+    const parts = raw
+      .split("::")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length === 0) continue;
+
+    const isNew = card.state === 0 && card.reps === 0;
+    const isLearning = !isNew && !(card.state === 2 && card.scheduledDays >= 7);
+    const isDue = !isNew && card.due.getTime() <= nowMs;
+
+    let parentList = roots;
+    let currentPath = "";
+    for (const part of parts) {
+      currentPath = currentPath ? `${currentPath}::${part}` : part;
+      let node = nodeMap.get(currentPath);
+      if (!node) {
+        node = {
+          name: part,
+          path: currentPath,
+          totalCards: 0,
+          newCount: 0,
+          learningCount: 0,
+          dueCount: 0,
+          children: [],
+        };
+        nodeMap.set(currentPath, node);
+        parentList.push(node);
+      }
+      node.totalCards++;
+      if (isNew) node.newCount++;
+      if (isLearning) node.learningCount++;
+      if (isDue) node.dueCount++;
+      parentList = node.children;
+    }
+  }
+
+  const sortNodes = (nodes: DeckFolderNode[]) => {
+    nodes.sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, {
+        numeric: true,
+        sensitivity: "base",
+      })
+    );
+    for (const n of nodes) {
+      if (n.children.length > 0) sortNodes(n.children);
+    }
+  };
+  sortNodes(roots);
+
+  return roots;
 }
 
 function summarizeDeck(
@@ -67,6 +151,8 @@ function summarizeDeck(
   );
   const dueCount = nonNewDueCount + Math.min(newCount, remainingNewAllowance);
 
+  const folders = buildFolderTree(deckCards, nowMs);
+
   return {
     id: deck._id,
     name: deck.name,
@@ -80,6 +166,7 @@ function summarizeDeck(
     learningCount,
     masteredCount,
     dueCount,
+    ...(folders.length > 0 ? { folders } : {}),
   };
 }
 
@@ -184,6 +271,7 @@ export async function getDeckWithCards(
   options?: {
     q?: string;
     filter?: string;
+    subdeck?: string;
     sort?: "due" | "newest" | "oldest";
     mode?: "study" | "cram";
     offset?: number;
@@ -198,6 +286,7 @@ export async function getDeckWithCards(
   const todayUtc = startOfTodayUtc();
   const nowDate = new Date();
   const nowMs = nowDate.getTime();
+  const targetSubdeck = options?.subdeck?.trim() || "";
 
   const [allMeta, todayReviewedRows] = await Promise.all([
     cards
@@ -217,9 +306,12 @@ export async function getDeckWithCards(
   const deck = summarizeDeck(deckDoc, allMeta, nowMs, reviewedTodayCount);
 
   if (options?.mode === "study" || options?.mode === "cram") {
+    const studyPool = targetSubdeck
+      ? allMeta.filter((c) => matchesSubdeck(c.subdeck, targetSubdeck))
+      : allMeta;
     let targetIds: string[];
     if (options.mode === "study") {
-      const dueReviewIds = allMeta
+      const dueReviewIds = studyPool
         .filter(
           (c) =>
             !(c.state === 0 && c.reps === 0) && c.due.getTime() <= nowMs
@@ -229,13 +321,13 @@ export async function getDeckWithCards(
         0,
         deckDoc.dailyNewLimit - reviewedTodayCount
       );
-      const newIds = allMeta
+      const newIds = studyPool
         .filter((c) => c.state === 0 && c.reps === 0)
         .slice(0, remainingAllowance)
         .map((c) => c._id);
       targetIds = [...dueReviewIds, ...newIds];
     } else {
-      targetIds = allMeta.map((c) => c._id);
+      targetIds = studyPool.map((c) => c._id);
     }
 
     const headIds = targetIds.slice(0, STUDY_INITIAL_HYDRATE_LIMIT);
@@ -266,6 +358,12 @@ export async function getDeckWithCards(
         : 0;
 
   const conditions: Filter<CardDoc>[] = [{ deckId }];
+
+  if (targetSubdeck) {
+    conditions.push({
+      subdeck: { $regex: new RegExp(`^${escapeRegex(targetSubdeck)}(?:::|$)`) },
+    });
+  }
 
   const filter = options?.filter;
   if (filter === "new") {
