@@ -56,9 +56,9 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable} h-full`}
+      className={`${inter.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-full bg-bg text-ink antialiased">
+      <body className="min-h-screen bg-bg text-ink antialiased">
         <ThemeProvider>
           <ToastProvider>
             <SmoothScrollProvider>

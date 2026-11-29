@@ -3,6 +3,7 @@
 import {
   ArrowUpRight,
   BookOpen,
+  Download,
   Flame,
   FolderOpen,
   Loader2,
@@ -13,7 +14,6 @@ import {
   Shuffle,
   Sparkles,
   Trash2,
-  Upload,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -263,7 +263,7 @@ export function DeckDashboard({
               onClick={() => setImportOpen(true)}
               className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover"
             >
-              <Upload className="h-3.5 w-3.5 text-ink-secondary" />
+              <Download className="h-3.5 w-3.5 text-ink-secondary" />
               Import
             </button>
 

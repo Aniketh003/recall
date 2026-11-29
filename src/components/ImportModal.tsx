@@ -3,10 +3,10 @@
 import {
   AlertCircle,
   Check,
+  Download,
   FileText,
   Loader2,
   Plus,
-  Upload,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -256,7 +256,7 @@ function ImportModalInner({
                 </>
               ) : (
                 <>
-                  <Upload className="mb-2 h-7 w-7 text-ink-secondary" />
+                  <Download className="mb-2 h-7 w-7 text-ink-secondary" />
                   <p className="text-sm font-medium text-ink">
                     Drop your Anki `.txt`, `.tsv`, `.csv`, or `.json` file here
                   </p>

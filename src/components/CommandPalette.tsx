@@ -2,6 +2,7 @@
 
 import {
   BookOpen,
+  Download,
   FolderOpen,
   Moon,
   Plus,
@@ -9,7 +10,6 @@ import {
   Shuffle,
   Sparkles,
   Sun,
-  Upload,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
@@ -119,7 +119,7 @@ function CommandPaletteInner({
             }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-surface-hover"
           >
-            <Upload className="h-4 w-4 text-ink-secondary" />
+            <Download className="h-4 w-4 text-ink-secondary" />
             <span>Import cards (Anki TSV / CSV / JSON)</span>
           </button>
           <button

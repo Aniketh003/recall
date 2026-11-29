@@ -216,7 +216,7 @@ export function DeckDetailView({
               onClick={() => setImportOpen(true)}
               className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover"
             >
-              <Upload className="h-3.5 w-3.5 text-ink-secondary" />
+              <Download className="h-3.5 w-3.5 text-ink-secondary" />
               Import
             </button>
 
@@ -226,7 +226,7 @@ export function DeckDetailView({
                 onClick={() => setExportOpen((v) => !v)}
                 className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover"
               >
-                <Download className="h-3.5 w-3.5 text-ink-secondary" />
+                <Upload className="h-3.5 w-3.5 text-ink-secondary" />
                 Export
               </button>
               {exportOpen && (

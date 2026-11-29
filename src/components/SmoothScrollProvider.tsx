@@ -20,21 +20,14 @@ export function SmoothScrollProvider({
     if (reduced) return;
 
     const lenis = new Lenis({
-      duration: 1.05,
+      duration: 0.95,
       smoothWheel: true,
-      touchMultiplier: 1.4,
+      autoResize: true,
+      autoRaf: true,
     });
     lenisRef.current = lenis;
 
-    let rafId = 0;
-    function raf(time: number) {
-      lenis.raf(time);
-      rafId = window.requestAnimationFrame(raf);
-    }
-    rafId = window.requestAnimationFrame(raf);
-
     return () => {
-      window.cancelAnimationFrame(rafId);
       lenis.destroy();
       lenisRef.current = null;
     };
@@ -43,6 +36,7 @@ export function SmoothScrollProvider({
   useEffect(() => {
     if (lenisRef.current) {
       lenisRef.current.scrollTo(0, { immediate: true });
+      lenisRef.current.resize();
     } else if (typeof window !== "undefined") {
       window.scrollTo(0, 0);
     }

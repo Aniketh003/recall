@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Download,
   Flame,
   Loader2,
   Lock,
@@ -9,7 +10,6 @@ import {
   Shuffle,
   Sparkles,
   Sun,
-  Upload,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
@@ -127,7 +127,7 @@ export function Navbar({
               className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-hover sm:h-8"
               aria-label="Import cards"
             >
-              <Upload className="h-3.5 w-3.5 text-ink-secondary" />
+              <Download className="h-3.5 w-3.5 text-ink-secondary" />
               <span className="hidden sm:inline">Import</span>
             </button>
           )}
