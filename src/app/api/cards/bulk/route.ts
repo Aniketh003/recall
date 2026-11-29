@@ -32,6 +32,14 @@ function normalizeFrontKey(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+function hashFrontKey(front: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(normalizeFrontKey(front))
+    .digest("hex")
+    .slice(0, 24);
+}
+
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as unknown;
@@ -47,6 +55,7 @@ export async function POST(request: Request) {
     const now = new Date();
     let targetDeckId = parsed.data.deckId;
 
+    const isNewDeckCreation = !targetDeckId;
     if (!targetDeckId) {
       if (!parsed.data.newDeck) {
         return NextResponse.json(
@@ -77,27 +86,42 @@ export async function POST(request: Request) {
       }
     }
 
-    const existingFronts = new Set<string>();
-    if (parsed.data.skipDuplicates) {
-      const existing = await cards
-        .find({ deckId: targetDeckId }, { projection: { front: 1 } })
+    const incomingHashes = parsed.data.cards.map((item) =>
+      hashFrontKey(item.front)
+    );
+    const existingHashes = new Set<string>();
+    const legacyExistingFronts = new Set<string>();
+
+    if (parsed.data.skipDuplicates && !isNewDeckCreation) {
+      const existingByHash = await cards
+        .find(
+          { deckId: targetDeckId, frontHash: { $in: incomingHashes } },
+          { projection: { frontHash: 1 } }
+        )
         .toArray();
-      for (const row of existing) {
-        existingFronts.add(normalizeFrontKey(row.front));
+      for (const row of existingByHash) {
+        if (row.frontHash) existingHashes.add(row.frontHash);
       }
     }
 
     const toInsert: CardDoc[] = [];
     let skippedDuplicates = 0;
 
-    for (const item of parsed.data.cards) {
+    for (let i = 0; i < parsed.data.cards.length; i++) {
+      const item = parsed.data.cards[i];
+      const fHash = incomingHashes[i];
       const key = normalizeFrontKey(item.front);
-      if (parsed.data.skipDuplicates && existingFronts.has(key)) {
+
+      if (
+        parsed.data.skipDuplicates &&
+        (existingHashes.has(fHash) || legacyExistingFronts.has(key))
+      ) {
         skippedDuplicates++;
         continue;
       }
       if (parsed.data.skipDuplicates) {
-        existingFronts.add(key);
+        existingHashes.add(fHash);
+        legacyExistingFronts.add(key);
       }
       toInsert.push({
         _id: crypto.randomUUID(),
@@ -109,6 +133,7 @@ export async function POST(request: Request) {
           .filter(Boolean)
           .slice(0, 12),
         ...(item.subdeck ? { subdeck: item.subdeck } : {}),
+        frontHash: fHash,
         state: 0,
         due: now,
         stability: 0,

@@ -6,6 +6,8 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   Folder,
   FolderOpen,
   Layers,
@@ -45,7 +47,21 @@ import {
   exportCardsToJson,
 } from "@/lib/import-parser";
 import { emitNavStart } from "@/lib/nav-events";
-import type { DeckSummary, Flashcard } from "@/lib/types";
+import type { DeckFolderNode, DeckSummary, Flashcard } from "@/lib/types";
+
+function findFolderNode(
+  nodes: DeckFolderNode[],
+  targetPath: string
+): DeckFolderNode | null {
+  for (const node of nodes) {
+    if (node.path === targetPath) return node;
+    if (node.children.length > 0) {
+      const found = findFolderNode(node.children, targetPath);
+      if (found) return found;
+    }
+  }
+  return null;
+}
 
 interface DeckDetailViewProps {
   initialDeck: DeckSummary;
@@ -99,13 +115,14 @@ export function DeckDetailView({
   const [foldersOpen, setFoldersOpen] = useState(
     () => Boolean(initialDeck.folders && initialDeck.folders.length > 0)
   );
+  const [showDetailedCards, setShowDetailedCards] = useState(false);
 
   const [refreshing, setRefreshing] = useState(false);
   const [loadingQuery, setLoadingQuery] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [quickAddExpanded, setQuickAddExpanded] = useState(
-    initialCards.length === 0
+    initialDeck.totalCards === 0
   );
 
   const [editingCard, setEditingCard] = useState<Flashcard | null>(null);
@@ -191,6 +208,7 @@ export function DeckDetailView({
       filterVal,
       sortVal,
       subdeckVal,
+      includeCardsVal,
       offsetVal,
       append,
       isRefresh,
@@ -199,6 +217,7 @@ export function DeckDetailView({
       filterVal: CardFilter;
       sortVal: CardSort;
       subdeckVal?: string | null;
+      includeCardsVal?: boolean;
       offsetVal: number;
       append: boolean;
       isRefresh?: boolean;
@@ -216,11 +235,13 @@ export function DeckDetailView({
       else setLoadingQuery(true);
 
       try {
+        const effectiveIncludeCards = includeCardsVal ?? showDetailedCards;
         const params = new URLSearchParams({
           offset: String(offsetVal),
           limit: String(PAGE_LIMIT),
           sort: sortVal,
         });
+        if (!effectiveIncludeCards) params.set("includeCards", "false");
         if (qVal.trim()) params.set("q", qVal.trim());
         if (filterVal !== "all") params.set("filter", filterVal);
         const effectiveSubdeck =
@@ -246,6 +267,10 @@ export function DeckDetailView({
         setNextOffset(data.nextOffset);
         setHasMore(data.hasMore);
 
+        if (!effectiveIncludeCards) {
+          return;
+        }
+
         if (append) {
           setCards((prev) => {
             const seen = new Set(prev.map((c) => c.id));
@@ -269,7 +294,7 @@ export function DeckDetailView({
         else setLoadingQuery(false);
       }
     },
-    [deck.id, selectedSubdeck, toast]
+    [deck.id, selectedSubdeck, showDetailedCards, toast]
   );
 
   const refreshDeck = useCallback(async () => {
@@ -279,6 +304,7 @@ export function DeckDetailView({
         filterVal: filter,
         sortVal: sort,
         subdeckVal: selectedSubdeck,
+        includeCardsVal: showDetailedCards,
         offsetVal: 0,
         append: false,
         isRefresh: true,
@@ -289,7 +315,7 @@ export function DeckDetailView({
       const d = (await decksRes.json()) as { decks: DeckSummary[] };
       setDecksList(d.decks);
     }
-  }, [fetchCardsPage, filter, search, selectedSubdeck, sort]);
+  }, [fetchCardsPage, filter, search, selectedSubdeck, showDetailedCards, sort]);
 
   function handleSelectSubdeck(nextSubdeck: string | null) {
     setSelectedSubdeck(nextSubdeck);
@@ -299,14 +325,42 @@ export function DeckDetailView({
         : `/decks/${deck.id}`;
       window.history.replaceState(null, "", nextUrl);
     }
+    if (showDetailedCards) {
+      void fetchCardsPage({
+        qVal: search,
+        filterVal: filter,
+        sortVal: sort,
+        subdeckVal: nextSubdeck,
+        includeCardsVal: true,
+        offsetVal: 0,
+        append: false,
+      });
+    } else {
+      const folderCount = nextSubdeck
+        ? (findFolderNode(deck.folders ?? [], nextSubdeck)?.totalCards ?? 0)
+        : deck.totalCards;
+      setTotalMatching(folderCount);
+    }
+  }
+
+  function handleShowDetailedCards() {
+    setShowDetailedCards(true);
     void fetchCardsPage({
       qVal: search,
       filterVal: filter,
       sortVal: sort,
-      subdeckVal: nextSubdeck,
+      subdeckVal: selectedSubdeck,
+      includeCardsVal: true,
       offsetVal: 0,
       append: false,
     });
+  }
+
+  function handleHideDetailedCards() {
+    setShowDetailedCards(false);
+    setCards([]);
+    setNextOffset(0);
+    setHasMore(totalMatching > 0);
   }
 
   function handleSearchChange(nextSearch: string) {
@@ -736,145 +790,185 @@ export function DeckDetailView({
           expanded={quickAddExpanded}
           onExpandedChange={setQuickAddExpanded}
           onCardAdded={(card) => {
-            setCards((prev) => [card, ...prev]);
+            if (showDetailedCards) {
+              setCards((prev) => [card, ...prev]);
+            }
             setTotalMatching((prev) => prev + 1);
             toast("Card added", "success");
             void refreshDeck();
           }}
         />
 
-        {/* Search, Filters & Sort */}
-        <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search front, back, or #tag..."
-                className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-8 text-xs text-ink outline-hidden transition-colors placeholder:text-ink-tertiary focus:border-accent"
-              />
-            </div>
-
-            <div className="inline-flex w-fit rounded-lg border border-border bg-surface p-0.5">
-              {(
-                [
-                  { id: "all", label: "All", count: deck.totalCards },
-                  { id: "due", label: "Due", count: deck.dueCount },
-                  { id: "new", label: "New", count: deck.newCount },
-                  {
-                    id: "mastered",
-                    label: "Mastered",
-                    count: deck.masteredCount,
-                  },
-                ] as const
-              ).map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => handleFilterChange(pill.id)}
-                  className={clsx(
-                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                    filter === pill.id
-                      ? "bg-surface-elevated text-ink shadow-2xs"
-                      : "text-ink-secondary hover:text-ink"
-                  )}
+        {/* Cards Section */}
+        {deck.totalCards === 0 ? (
+          <EmptyState
+            icon={<BookOpen className="h-5 w-5" />}
+            title="This deck has no cards yet"
+            description={
+              canUseAi
+                ? "Add cards above with Markdown, Cloze, or diagrams, import an Anki .apkg/.tsv/.csv file, or generate cards with Gemini."
+                : "Add cards above with Markdown, Cloze, or diagrams, or import an Anki .apkg, .txt, .tsv, .csv, or .json file."
+            }
+            actions={
+              <>
+                <Button
+                  variant={canUseAi ? "secondary" : "accent"}
+                  size="sm"
+                  leftIcon={<Download className="h-3.5 w-3.5" />}
+                  onClick={() => setImportOpen(true)}
                 >
-                  <span>{pill.label}</span>
-                  <span className="font-mono text-[10px] text-ink-tertiary tabular-nums">
-                    {pill.count}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {totalMatching > 0 && (
-              <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
-                Showing {cards.length} of {totalMatching}
-              </span>
-            )}
-            <Select
-              value={sort}
-              onChange={(e) => handleSortChange(e.target.value as CardSort)}
-              className="h-9"
-              aria-label="Sort cards"
-            >
-              <option value="due">Sort: Due soonest</option>
-              <option value="newest">Sort: Newest first</option>
-              <option value="oldest">Sort: Oldest first</option>
-            </Select>
-          </div>
-        </div>
-
-        {/* Card List */}
-        {cards.length === 0 ? (
-          deck.totalCards === 0 ? (
-            <EmptyState
-              icon={<BookOpen className="h-5 w-5" />}
-              title="This deck has no cards yet"
-              description={
-                canUseAi
-                  ? "Add cards above with Markdown, Cloze, or diagrams, import an Anki .apkg/.tsv/.csv file, or generate cards with Gemini."
-                  : "Add cards above with Markdown, Cloze, or diagrams, or import an Anki .apkg, .txt, .tsv, .csv, or .json file."
-              }
-              actions={
-                <>
+                  Import .apkg / Text
+                </Button>
+                {canUseAi && (
                   <Button
-                    variant={canUseAi ? "secondary" : "accent"}
+                    variant="accent"
                     size="sm"
-                    leftIcon={<Download className="h-3.5 w-3.5" />}
-                    onClick={() => setImportOpen(true)}
+                    leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                    onClick={() => setAiOpen(true)}
                   >
-                    Import .apkg / Text
+                    Generate with AI
                   </Button>
-                  {canUseAi && (
-                    <Button
-                      variant="accent"
-                      size="sm"
-                      leftIcon={<Sparkles className="h-3.5 w-3.5" />}
-                      onClick={() => setAiOpen(true)}
+                )}
+              </>
+            }
+          />
+        ) : !showDetailedCards ? (
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3.5 sm:flex-row sm:items-center">
+            <div className="space-y-0.5">
+              <div className="text-xs font-medium text-ink">
+                {totalMatching.toLocaleString()} card
+                {totalMatching === 1 ? "" : "s"}
+                {selectedSubdeck
+                  ? ` in ${selectedSubdeck.replace(/::/g, " / ")}`
+                  : " in this deck"}
+              </div>
+              <p className="text-[11px] text-ink-secondary">
+                Detailed front &amp; back previews stay hidden until opened to keep browsing instant.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Eye className="h-3.5 w-3.5" />}
+              onClick={handleShowDetailedCards}
+            >
+              Show detailed front &amp; back
+            </Button>
+          </div>
+        ) : (
+          <>
+            {/* Search, Filters & Sort */}
+            <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                <div className="relative w-full sm:w-64">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-tertiary" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => handleSearchChange(e.target.value)}
+                    placeholder="Search front, back, or #tag..."
+                    className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-8 text-xs text-ink outline-hidden transition-colors placeholder:text-ink-tertiary focus:border-accent"
+                  />
+                </div>
+
+                <div className="inline-flex w-fit rounded-lg border border-border bg-surface p-0.5">
+                  {(
+                    [
+                      { id: "all", label: "All", count: deck.totalCards },
+                      { id: "due", label: "Due", count: deck.dueCount },
+                      { id: "new", label: "New", count: deck.newCount },
+                      {
+                        id: "mastered",
+                        label: "Mastered",
+                        count: deck.masteredCount,
+                      },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => handleFilterChange(pill.id)}
+                      className={clsx(
+                        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                        filter === pill.id
+                          ? "bg-surface-elevated text-ink shadow-2xs"
+                          : "text-ink-secondary hover:text-ink"
+                      )}
                     >
-                      Generate with AI
-                    </Button>
-                  )}
-                </>
-              }
-            />
-          ) : (
-            <EmptyState
-              icon={<Search className="h-5 w-5" />}
-              title="No matching cards"
-              description="No cards match your current search or filter."
-              actions={
+                      <span>{pill.label}</span>
+                      <span className="font-mono text-[10px] text-ink-tertiary tabular-nums">
+                        {pill.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {totalMatching > 0 && (
+                  <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
+                    Showing {cards.length} of {totalMatching}
+                  </span>
+                )}
+                <Select
+                  value={sort}
+                  onChange={(e) => handleSortChange(e.target.value as CardSort)}
+                  className="h-9"
+                  aria-label="Sort cards"
+                >
+                  <option value="due">Sort: Due soonest</option>
+                  <option value="newest">Sort: Newest first</option>
+                  <option value="oldest">Sort: Oldest first</option>
+                </Select>
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
-                    setSearch("");
-                    setFilter("all");
-                    setSelectedSubdeck(null);
-                    if (typeof window !== "undefined") {
-                      window.history.replaceState(null, "", `/decks/${deck.id}`);
-                    }
-                    void fetchCardsPage({
-                      qVal: "",
-                      filterVal: "all",
-                      sortVal: sort,
-                      subdeckVal: null,
-                      offsetVal: 0,
-                      append: false,
-                    });
-                  }}
+                  leftIcon={<EyeOff className="h-3.5 w-3.5" />}
+                  onClick={handleHideDetailedCards}
                 >
-                  Clear filters
+                  Hide front &amp; back
                 </Button>
-              }
-            />
-          )
-        ) : (
+              </div>
+            </div>
+
+            {/* Card List */}
+            {loadingQuery && cards.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-12 text-xs text-ink-secondary">
+                <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                <span>Loading card previews...</span>
+              </div>
+            ) : cards.length === 0 ? (
+              <EmptyState
+                icon={<Search className="h-5 w-5" />}
+                title="No matching cards"
+                description="No cards match your current search or filter."
+                actions={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSearch("");
+                      setFilter("all");
+                      setSelectedSubdeck(null);
+                      if (typeof window !== "undefined") {
+                        window.history.replaceState(null, "", `/decks/${deck.id}`);
+                      }
+                      void fetchCardsPage({
+                        qVal: "",
+                        filterVal: "all",
+                        sortVal: sort,
+                        subdeckVal: null,
+                        includeCardsVal: true,
+                        offsetVal: 0,
+                        append: false,
+                      });
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : (
           <div className="space-y-4">
             <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
               {cards.map((card) => {
@@ -973,6 +1067,7 @@ export function DeckDetailView({
                       filterVal: filter,
                       sortVal: sort,
                       subdeckVal: selectedSubdeck,
+                      includeCardsVal: true,
                       offsetVal: nextOffset,
                       append: true,
                     })
@@ -985,6 +1080,8 @@ export function DeckDetailView({
               </div>
             )}
           </div>
+            )}
+          </>
         )}
       </main>
 

@@ -29,7 +29,13 @@ export default async function DeckPage({
   const subdeck = sp.subdeck?.trim() || undefined;
 
   const [detail, allDecks, stats, sessionRole] = await Promise.all([
-    getDeckWithCards(id, { limit: 24, offset: 0, sort: "due", subdeck }),
+    getDeckWithCards(id, {
+      limit: 24,
+      offset: 0,
+      sort: "due",
+      subdeck,
+      includeCards: false,
+    }),
     listDeckSummaries(),
     getStatsSummary(),
     getServerSessionRole(),

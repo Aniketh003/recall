@@ -15,6 +15,7 @@ export interface CardDoc {
   back: string;
   tags: string[];
   subdeck?: string;
+  frontHash?: string;
   state: number;
   due: Date;
   stability: number;

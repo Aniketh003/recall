@@ -38,6 +38,7 @@ export async function GET(
     const rawOffset = url.searchParams.get("offset");
     const rawPage = url.searchParams.get("page");
     const rawLimit = url.searchParams.get("limit");
+    const includeCards = url.searchParams.get("includeCards") !== "false";
 
     const parsedOffset =
       rawOffset !== null ? Number.parseInt(rawOffset, 10) : undefined;
@@ -52,6 +53,7 @@ export async function GET(
       subdeck,
       sort,
       mode,
+      includeCards,
       offset:
         parsedOffset !== undefined && Number.isFinite(parsedOffset)
           ? Math.max(0, parsedOffset)

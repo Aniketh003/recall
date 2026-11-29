@@ -46,6 +46,11 @@ const DELIMITERS: Array<{ value: ImportDelimiter; label: string }> = [
 
 const MAX_CHUNK_CARDS = 40;
 const MAX_CHUNK_BYTES = 1_200_000;
+const UPLOAD_CONCURRENCY = 3;
+
+function normalizeFrontKey(text: string): string {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
 
 function chunkCardsForUpload(cards: ParsedCard[]): ParsedCard[][] {
   const chunks: ParsedCard[][] = [];
@@ -187,18 +192,35 @@ function ImportModalInner({
 
     setImporting(true);
     setError(null);
-    setUploadProgress({ done: 0, total: activeCards.length });
 
     try {
-      const chunks = chunkCardsForUpload(activeCards);
+      let cardsToUpload = activeCards;
+      if (skipDuplicates) {
+        const seenFronts = new Set<string>();
+        const deduped: ParsedCard[] = [];
+        for (const card of activeCards) {
+          const key = normalizeFrontKey(card.front);
+          if (seenFronts.has(key)) continue;
+          seenFronts.add(key);
+          deduped.push(card);
+        }
+        cardsToUpload = deduped;
+      }
+
+      if (cardsToUpload.length === 0) {
+        setError("No unique cards remaining to import.");
+        return;
+      }
+
+      setUploadProgress({ done: 0, total: cardsToUpload.length });
+
+      const chunks = chunkCardsForUpload(cardsToUpload);
       let resolvedDeckId = targetMode === "existing" ? selectedDeckId : "";
       let totalInserted = 0;
       let processedCount = 0;
+      const shouldSkipDbDuplicates = targetMode === "existing" && skipDuplicates;
 
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        const isFirstChunk = i === 0;
-
+      const sendChunk = async (chunk: ParsedCard[], isFirstChunk: boolean) => {
         const res = await fetch("/api/cards/bulk", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -208,7 +230,7 @@ function ImportModalInner({
               isFirstChunk && targetMode === "new"
                 ? { name: newDeckName.trim(), accent: "indigo" }
                 : undefined,
-            skipDuplicates,
+            skipDuplicates: shouldSkipDbDuplicates,
             cards: chunk,
           }),
         });
@@ -220,14 +242,38 @@ function ImportModalInner({
         };
 
         if (!res.ok || !data.deckId) {
-          setError(data.error ?? "Failed to import cards.");
-          return;
+          throw new Error(data.error ?? "Failed to import cards.");
         }
 
-        resolvedDeckId = data.deckId;
-        totalInserted += data.insertedCount ?? chunk.length;
-        processedCount += chunk.length;
-        setUploadProgress({ done: processedCount, total: activeCards.length });
+        return data;
+      };
+
+      const firstData = await sendChunk(chunks[0], true);
+      resolvedDeckId = firstData.deckId ?? resolvedDeckId;
+      totalInserted += firstData.insertedCount ?? chunks[0].length;
+      processedCount += chunks[0].length;
+      setUploadProgress({ done: processedCount, total: cardsToUpload.length });
+
+      if (chunks.length > 1) {
+        let nextIndex = 1;
+        const workerCount = Math.min(UPLOAD_CONCURRENCY, chunks.length - 1);
+        await Promise.all(
+          Array.from({ length: workerCount }, async () => {
+            while (true) {
+              const idx = nextIndex;
+              nextIndex++;
+              if (idx >= chunks.length) break;
+              const chunk = chunks[idx];
+              const data = await sendChunk(chunk, false);
+              totalInserted += data.insertedCount ?? chunk.length;
+              processedCount += chunk.length;
+              setUploadProgress({
+                done: processedCount,
+                total: cardsToUpload.length,
+              });
+            }
+          })
+        );
       }
 
       if (!resolvedDeckId) {
@@ -240,8 +286,12 @@ function ImportModalInner({
       setFileName(null);
       setApkgResult(null);
       onClose();
-    } catch {
-      setError("Network error while importing cards.");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Network error while importing cards."
+      );
     } finally {
       setImporting(false);
       setUploadProgress(null);

@@ -6,12 +6,9 @@ import {
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Download,
   Flame,
   FolderOpen,
-  FolderTree as FolderTreeIcon,
   Layers,
   LayoutGrid,
   List,
@@ -31,7 +28,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AiGeneratorDrawer } from "@/components/AiGeneratorDrawer";
 import { AppShell } from "@/components/AppShell";
 import { DeckModal } from "@/components/DeckModal";
-import { FolderTree } from "@/components/FolderTree";
 import { ImportModal } from "@/components/ImportModal";
 import { MixDecksModal } from "@/components/MixDecksModal";
 import { usePreferences } from "@/components/PreferencesProvider";
@@ -90,19 +86,7 @@ export function DeckDashboard({
   const [importOpen, setImportOpen] = useState(initialAction === "import");
   const [aiOpen, setAiOpen] = useState(canUseAi && initialAction === "ai");
   const [menuDeckId, setMenuDeckId] = useState<string | null>(null);
-  const [expandedFolderDeckIds, setExpandedFolderDeckIds] = useState<
-    Set<string>
-  >(() => new Set());
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
-
-  function toggleFolderTreePreview(deckId: string) {
-    setExpandedFolderDeckIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(deckId)) next.delete(deckId);
-      else next.add(deckId);
-      return next;
-    });
-  }
 
   useEffect(() => {
     if (!menuDeckId) return;
@@ -794,38 +778,6 @@ export function DeckDashboard({
                       <p className="mt-2 line-clamp-2 min-h-[2.4rem] text-xs leading-relaxed text-ink-secondary">
                         {deck.description || "Front & back flashcard deck."}
                       </p>
-
-                      {deck.folders && deck.folders.length > 0 && (
-                        <div className="mt-2.5">
-                          <button
-                            type="button"
-                            onClick={() => toggleFolderTreePreview(deck.id)}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-bg px-2 py-1 font-mono text-[10px] text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
-                          >
-                            {expandedFolderDeckIds.has(deck.id) ? (
-                              <ChevronDown className="h-3 w-3 text-accent" />
-                            ) : (
-                              <ChevronRight className="h-3 w-3 text-accent" />
-                            )}
-                            <FolderTreeIcon className="h-3 w-3 text-ink-tertiary" />
-                            <span>
-                              {deck.folders.length}{" "}
-                              {deck.folders.length === 1 ? "folder" : "folders"}
-                            </span>
-                          </button>
-
-                          {expandedFolderDeckIds.has(deck.id) && (
-                            <div className="mt-2">
-                              <FolderTree
-                                deckId={deck.id}
-                                folders={deck.folders}
-                                mode="dashboard"
-                                compact
-                              />
-                            </div>
-                          )}
-                        </div>
-                      )}
                     </div>
 
                     <div className="mt-5 space-y-3">
@@ -896,139 +848,114 @@ export function DeckDashboard({
               {filteredDecks.map((deck) => {
                 const accent = ACCENT_META[deck.accent];
                 const isMenuOpen = menuDeckId === deck.id;
-                const isTreeOpen = expandedFolderDeckIds.has(deck.id);
                 return (
-                  <div key={deck.id}>
-                    <div className="flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-surface-elevated/45 sm:flex-row sm:items-center">
-                      <Link
-                        href={`/decks/${deck.id}`}
-                        className="flex min-w-0 flex-1 items-center gap-3"
-                      >
-                        <span
-                          className={clsx(
-                            "h-2.5 w-2.5 shrink-0 rounded-full",
-                            accent.dot
-                          )}
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate font-serif text-lg tracking-tight text-ink hover:text-accent">
-                              {deck.name}
+                  <div
+                    key={deck.id}
+                    className="flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-surface-elevated/45 sm:flex-row sm:items-center"
+                  >
+                    <Link
+                      href={`/decks/${deck.id}`}
+                      className="flex min-w-0 flex-1 items-center gap-3"
+                    >
+                      <span
+                        className={clsx(
+                          "h-2.5 w-2.5 shrink-0 rounded-full",
+                          accent.dot
+                        )}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-serif text-lg tracking-tight text-ink hover:text-accent">
+                            {deck.name}
+                          </span>
+                          {deck.dueCount > 0 && (
+                            <span
+                              className={clsx(
+                                "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums",
+                                accent.softBg,
+                                accent.text
+                              )}
+                            >
+                              {deck.dueCount} due
                             </span>
-                            {deck.dueCount > 0 && (
-                              <span
-                                className={clsx(
-                                  "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums",
-                                  accent.softBg,
-                                  accent.text
-                                )}
-                              >
-                                {deck.dueCount} due
-                              </span>
-                            )}
-                          </div>
-                          <p className="truncate text-xs text-ink-secondary">
-                            {deck.description || "Front & back flashcard deck."}
-                          </p>
+                          )}
                         </div>
-                      </Link>
-
-                      <div
-                        ref={isMenuOpen ? menuContainerRef : undefined}
-                        className="relative flex shrink-0 items-center justify-between gap-2 sm:justify-end"
-                      >
-                        {deck.folders && deck.folders.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => toggleFolderTreePreview(deck.id)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 font-mono text-[10px] text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
-                          >
-                            {isTreeOpen ? (
-                              <ChevronDown className="h-3 w-3 text-accent" />
-                            ) : (
-                              <ChevronRight className="h-3 w-3 text-accent" />
-                            )}
-                            <span>{deck.folders.length} folders</span>
-                          </button>
-                        )}
-                        <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
-                          {deck.totalCards} cards · {deck.masteredCount} mastered
-                        </span>
-
-                        <div className="flex items-center gap-1.5">
-                          <Link
-                            href={
-                              deck.dueCount > 0
-                                ? `/decks/${deck.id}/study`
-                                : `/decks/${deck.id}/study?mode=cram`
-                            }
-                            className={clsx(
-                              "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium",
-                              deck.totalCards === 0
-                                ? "pointer-events-none border border-border bg-bg text-ink-tertiary opacity-45"
-                                : deck.dueCount > 0
-                                  ? "bg-ink text-bg"
-                                  : "border border-border bg-bg text-ink hover:border-border-strong"
-                            )}
-                          >
-                            <BookOpen className="h-3.5 w-3.5" />
-                            {deck.dueCount > 0 ? "Study" : "Cram"}
-                          </Link>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMenuDeckId((cur) =>
-                                cur === deck.id ? null : deck.id
-                              )
-                            }
-                            className="rounded-lg p-1.5 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
-                            aria-label="Deck options"
-                          >
-                            <MoreHorizontal className="h-4 w-4" />
-                          </button>
-                        </div>
-
-                        {isMenuOpen && (
-                          <div className="animate-page-enter absolute top-9 right-0 z-20 w-40 rounded-lg border border-border-strong bg-surface-elevated p-1 shadow-xl">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuDeckId(null);
-                                setEditingDeck(deck);
-                                setDeckModalOpen(true);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
-                            >
-                              <Pencil className="h-3.5 w-3.5 text-ink-secondary" />
-                              Edit Deck
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMenuDeckId(null);
-                                setConfirmDeleteDeck(deck);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-rose-500 hover:bg-rose-500/10 dark:text-rose-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Delete Deck
-                            </button>
-                          </div>
-                        )}
+                        <p className="truncate text-xs text-ink-secondary">
+                          {deck.description || "Front & back flashcard deck."}
+                        </p>
                       </div>
+                    </Link>
+
+                    <div
+                      ref={isMenuOpen ? menuContainerRef : undefined}
+                      className="relative flex shrink-0 items-center justify-between gap-2 sm:justify-end"
+                    >
+                      <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
+                        {deck.totalCards} cards · {deck.masteredCount} mastered
+                      </span>
+
+                      <div className="flex items-center gap-1.5">
+                        <Link
+                          href={
+                            deck.dueCount > 0
+                              ? `/decks/${deck.id}/study`
+                              : `/decks/${deck.id}/study?mode=cram`
+                          }
+                          className={clsx(
+                            "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium",
+                            deck.totalCards === 0
+                              ? "pointer-events-none border border-border bg-bg text-ink-tertiary opacity-45"
+                              : deck.dueCount > 0
+                                ? "bg-ink text-bg"
+                                : "border border-border bg-bg text-ink hover:border-border-strong"
+                          )}
+                        >
+                          <BookOpen className="h-3.5 w-3.5" />
+                          {deck.dueCount > 0 ? "Study" : "Cram"}
+                        </Link>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMenuDeckId((cur) =>
+                              cur === deck.id ? null : deck.id
+                            )
+                          }
+                          className="rounded-lg p-1.5 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
+                          aria-label="Deck options"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      {isMenuOpen && (
+                        <div className="animate-page-enter absolute top-9 right-0 z-20 w-40 rounded-lg border border-border-strong bg-surface-elevated p-1 shadow-xl">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuDeckId(null);
+                              setEditingDeck(deck);
+                              setDeckModalOpen(true);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-ink hover:bg-surface-hover"
+                          >
+                            <Pencil className="h-3.5 w-3.5 text-ink-secondary" />
+                            Edit Deck
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuDeckId(null);
+                              setConfirmDeleteDeck(deck);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-rose-500 hover:bg-rose-500/10 dark:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete Deck
+                          </button>
+                        </div>
+                      )}
                     </div>
-
-                    {isTreeOpen && deck.folders && deck.folders.length > 0 && (
-                      <div className="border-t border-border bg-bg/40 px-4 py-3">
-                        <FolderTree
-                          deckId={deck.id}
-                          folders={deck.folders}
-                          mode="dashboard"
-                          compact
-                        />
-                      </div>
-                    )}
                   </div>
                 );
               })}

@@ -125,7 +125,8 @@ function summarizeDeck(
   deck: DeckDoc,
   deckCards: CardMeta[],
   nowMs: number,
-  reviewedNewToday = 0
+  reviewedNewToday = 0,
+  includeFolders = true
 ): DeckSummary {
   let newCount = 0;
   let learningCount = 0;
@@ -151,7 +152,7 @@ function summarizeDeck(
   );
   const dueCount = nonNewDueCount + Math.min(newCount, remainingNewAllowance);
 
-  const folders = buildFolderTree(deckCards, nowMs);
+  const folders = includeFolders ? buildFolderTree(deckCards, nowMs) : [];
 
   return {
     id: deck._id,
@@ -252,7 +253,8 @@ export async function listDeckSummaries(): Promise<DeckSummary[]> {
       deck,
       cardsByDeck.get(deck._id) ?? [],
       nowMs,
-      reviewedMap.get(deck._id) ?? 0
+      reviewedMap.get(deck._id) ?? 0,
+      false
     )
   );
 }
@@ -274,6 +276,7 @@ export async function getDeckWithCards(
     subdeck?: string;
     sort?: "due" | "newest" | "oldest";
     mode?: "study" | "cram";
+    includeCards?: boolean;
     offset?: number;
     page?: number;
     limit?: number;
@@ -393,6 +396,24 @@ export async function getDeckWithCards(
       : options?.sort === "oldest"
         ? { createdAt: 1 }
         : { due: 1, createdAt: -1 };
+
+  if (options?.includeCards === false) {
+    const hasFilter = Boolean(
+      targetSubdeck || (filter && filter !== "all") || query
+    );
+    const totalMatching = hasFilter
+      ? await cards.countDocuments(mongoFilter)
+      : allMeta.length;
+
+    return {
+      deck,
+      cards: [],
+      remainingIds: [],
+      totalMatching,
+      nextOffset: 0,
+      hasMore: totalMatching > 0,
+    };
+  }
 
   const [totalMatching, pageIdDocs] = await Promise.all([
     cards.countDocuments(mongoFilter),
