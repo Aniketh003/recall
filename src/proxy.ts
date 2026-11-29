@@ -5,7 +5,12 @@ import {
   verifySessionToken,
 } from "@/lib/auth";
 
-const PUBLIC_PATHS = ["/unlock", "/api/auth/", "/manifest.webmanifest"];
+const PUBLIC_PATHS = [
+  "/unlock",
+  "/api/auth/",
+  "/api/health",
+  "/manifest.webmanifest",
+];
 
 export async function proxy(request: NextRequest) {
   if (!isAuthEnabled()) {

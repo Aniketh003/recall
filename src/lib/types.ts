@@ -47,6 +47,6 @@ export interface StatsSummary {
   reviewedToday: number;
   totalDue: number;
   retentionRate7d: number | null;
-  dbMode: "neon" | "pglite";
+  dbMode: "mongodb";
   heatmap: Array<{ date: string; count: number }>;
 }

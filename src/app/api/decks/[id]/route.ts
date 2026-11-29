@@ -1,8 +1,7 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getDb } from "@/lib/db";
-import { decks } from "@/lib/db/schema";
+import { getCollections } from "@/lib/db";
+import type { DeckDoc } from "@/lib/db/schema";
 import { getDeckWithCards } from "@/lib/queries";
 import { normalizeAccent } from "@/lib/serializers";
 
@@ -66,10 +65,8 @@ export async function PATCH(
       );
     }
 
-    const db = await getDb();
-    const updates: Partial<typeof decks.$inferInsert> = {
-      updatedAt: new Date(),
-    };
+    const { decks } = await getCollections();
+    const updates: Partial<DeckDoc> = { updatedAt: new Date() };
     if (parsed.data.name !== undefined) updates.name = parsed.data.name;
     if (parsed.data.description !== undefined)
       updates.description = parsed.data.description;
@@ -78,11 +75,11 @@ export async function PATCH(
     if (parsed.data.dailyNewLimit !== undefined)
       updates.dailyNewLimit = parsed.data.dailyNewLimit;
 
-    const [updated] = await db
-      .update(decks)
-      .set(updates)
-      .where(eq(decks.id, id))
-      .returning();
+    const updated = await decks.findOneAndUpdate(
+      { _id: id },
+      { $set: updates },
+      { returnDocument: "after" }
+    );
 
     if (!updated) {
       return NextResponse.json({ error: "Deck not found" }, { status: 404 });
@@ -90,8 +87,11 @@ export async function PATCH(
 
     return NextResponse.json({
       deck: {
-        ...updated,
+        id: updated._id,
+        name: updated.name,
+        description: updated.description,
         accent: normalizeAccent(updated.accent),
+        dailyNewLimit: updated.dailyNewLimit,
         createdAt: updated.createdAt.toISOString(),
         updatedAt: updated.updatedAt.toISOString(),
       },
@@ -115,17 +115,18 @@ export async function DELETE(
   }
 
   try {
-    const db = await getDb();
-    const [deleted] = await db
-      .delete(decks)
-      .where(eq(decks.id, id))
-      .returning({ id: decks.id });
-
+    const { decks, cards, reviewLogs } = await getCollections();
+    const deleted = await decks.findOneAndDelete({ _id: id });
     if (!deleted) {
       return NextResponse.json({ error: "Deck not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ deletedId: deleted.id });
+    await Promise.all([
+      cards.deleteMany({ deckId: id }),
+      reviewLogs.deleteMany({ deckId: id }),
+    ]);
+
+    return NextResponse.json({ deletedId: deleted._id });
   } catch (err) {
     console.error("DELETE /api/decks/[id] error:", err);
     return NextResponse.json(

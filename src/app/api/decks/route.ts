@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { z } from "zod";
-import { getDb } from "@/lib/db";
-import { decks } from "@/lib/db/schema";
+import { getCollections } from "@/lib/db";
 import { listDeckSummaries } from "@/lib/queries";
 import { normalizeAccent } from "@/lib/serializers";
 
@@ -36,24 +36,30 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = await getDb();
-    const [created] = await db
-      .insert(decks)
-      .values({
-        name: parsed.data.name,
-        description: parsed.data.description,
-        accent: normalizeAccent(parsed.data.accent),
-        dailyNewLimit: parsed.data.dailyNewLimit,
-      })
-      .returning();
+    const { decks } = await getCollections();
+    const now = new Date();
+    const doc = {
+      _id: crypto.randomUUID(),
+      name: parsed.data.name,
+      description: parsed.data.description,
+      accent: normalizeAccent(parsed.data.accent),
+      dailyNewLimit: parsed.data.dailyNewLimit,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await decks.insertOne(doc);
 
     return NextResponse.json(
       {
         deck: {
-          ...created,
-          accent: normalizeAccent(created.accent),
-          createdAt: created.createdAt.toISOString(),
-          updatedAt: created.updatedAt.toISOString(),
+          id: doc._id,
+          name: doc.name,
+          description: doc.description,
+          accent: normalizeAccent(doc.accent),
+          dailyNewLimit: doc.dailyNewLimit,
+          createdAt: doc.createdAt.toISOString(),
+          updatedAt: doc.updatedAt.toISOString(),
           totalCards: 0,
           newCount: 0,
           learningCount: 0,

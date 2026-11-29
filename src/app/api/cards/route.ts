@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { z } from "zod";
-import { getDb } from "@/lib/db";
-import { cards, decks } from "@/lib/db/schema";
+import { getCollections } from "@/lib/db";
+import type { CardDoc } from "@/lib/db/schema";
 import { serializeCard } from "@/lib/serializers";
 
 const CreateCardSchema = z.object({
@@ -23,11 +23,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = await getDb();
-    const [deck] = await db
-      .select({ id: decks.id })
-      .from(decks)
-      .where(eq(decks.id, parsed.data.deckId));
+    const { decks, cards } = await getCollections();
+    const deck = await decks.findOne(
+      { _id: parsed.data.deckId },
+      { projection: { _id: 1 } }
+    );
     if (!deck) {
       return NextResponse.json({ error: "Deck not found" }, { status: 404 });
     }
@@ -37,22 +37,33 @@ export async function POST(request: Request) {
       .filter(Boolean)
       .slice(0, 12);
 
-    const [created] = await db
-      .insert(cards)
-      .values({
-        deckId: parsed.data.deckId,
-        front: parsed.data.front,
-        back: parsed.data.back,
-        tags: cleanTags,
-      })
-      .returning();
+    const now = new Date();
+    const doc: CardDoc = {
+      _id: crypto.randomUUID(),
+      deckId: parsed.data.deckId,
+      front: parsed.data.front,
+      back: parsed.data.back,
+      tags: cleanTags,
+      state: 0,
+      due: now,
+      stability: 0,
+      difficulty: 0,
+      elapsedDays: 0,
+      scheduledDays: 0,
+      reps: 0,
+      lapses: 0,
+      lastReview: null,
+      createdAt: now,
+      updatedAt: now,
+    };
 
-    await db
-      .update(decks)
-      .set({ updatedAt: new Date() })
-      .where(eq(decks.id, parsed.data.deckId));
+    await cards.insertOne(doc);
+    await decks.updateOne(
+      { _id: parsed.data.deckId },
+      { $set: { updatedAt: now } }
+    );
 
-    return NextResponse.json({ card: serializeCard(created) }, { status: 201 });
+    return NextResponse.json({ card: serializeCard(doc) }, { status: 201 });
   } catch (err) {
     console.error("POST /api/cards error:", err);
     return NextResponse.json(

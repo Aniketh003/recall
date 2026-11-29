@@ -1,22 +1,14 @@
-import { PGlite } from "@electric-sql/pglite";
-import { neon } from "@neondatabase/serverless";
-import { count } from "drizzle-orm";
-import { drizzle as drizzleNeon, type NeonHttpDatabase } from "drizzle-orm/neon-http";
-import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
-import fs from "node:fs";
-import path from "node:path";
-import * as schema from "./schema";
+import { MongoClient, type Collection, type Db } from "mongodb";
+import crypto from "node:crypto";
+import type { CardDoc, DeckDoc, MetaDoc, ReviewLogDoc } from "./schema";
 
-export type AppDb = NeonHttpDatabase<typeof schema>;
-
-type DbGlobals = {
-  __recallDb?: AppDb;
-  __recallPglite?: PGlite;
-  __recallReadyPromise?: Promise<void>;
-  __recallDbMode?: "neon" | "pglite";
+type MongoGlobals = {
+  __recallMongoClient?: MongoClient;
+  __recallMongoUri?: string;
+  __recallMongoReadyPromise?: Promise<void>;
 };
 
-const g = globalThis as unknown as DbGlobals;
+const g = globalThis as unknown as MongoGlobals;
 
 const STARTER_CARDS: Array<{ front: string; back: string; tags: string[] }> = [
   {
@@ -33,18 +25,19 @@ const STARTER_CARDS: Array<{ front: string; back: string; tags: string[] }> = [
     back: `- \`Space\` — Flip between Front and Back
 - \`1\` \`2\` \`3\` \`4\` — Rate **Again / Hard / Good / Easy**
 - \`E\` — Quick-edit the current card inline
+- \`S\` — Shuffle remaining cards
 - \`Esc\` — Exit back to the deck
 - \`⌘K\` — Open Command Palette anywhere`,
     tags: ["shortcuts"],
   },
   {
-    front: "What is the time complexity of **Merge Sort**, and why?",
-    back: `Merge Sort runs in $O(n \\log n)$ time in the worst, average, and best cases.
+    front:
+      "Which valve separates the left atrium and left ventricle? {{c1::mitral valve::bicuspid valve}}",
+    back: `The **mitral (bicuspid) valve** prevents systolic backflow from the left ventricle into the left atrium.
 
-$$T(n) = 2T\\left(\\frac{n}{2}\\right) + O(n) = \\Theta(n \\log n)$$
-
-Each level of recursion does linear $O(n)$ merge work across $\\log_2 n$ levels.`,
-    tags: ["algorithms", "math"],
+- Best auscultated at the **5th intercostal space, midclavicular line** (cardiac apex)
+- Mnemonic: *L-A-M-B* — Left Atrium, Mitral / Bicuspid`,
+    tags: ["cardiology", "anatomy"],
   },
   {
     front: "Write a **TypeScript** generic debounce helper signature & core timer logic.",
@@ -73,152 +66,142 @@ export function debounce<T extends (...args: never[]) => void>(
   },
 ];
 
-const SCHEMA_STATEMENTS = [
-  `CREATE TABLE IF NOT EXISTS "decks" (
-    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-    "name" text NOT NULL,
-    "description" text DEFAULT '' NOT NULL,
-    "accent" text DEFAULT 'indigo' NOT NULL,
-    "daily_new_limit" integer DEFAULT 20 NOT NULL,
-    "created_at" timestamp DEFAULT now() NOT NULL,
-    "updated_at" timestamp DEFAULT now() NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS "cards" (
-    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-    "deck_id" uuid NOT NULL REFERENCES "decks"("id") ON DELETE CASCADE,
-    "front" text NOT NULL,
-    "back" text NOT NULL,
-    "tags" text[] DEFAULT '{}'::text[] NOT NULL,
-    "state" smallint DEFAULT 0 NOT NULL,
-    "due" timestamp DEFAULT now() NOT NULL,
-    "stability" double precision DEFAULT 0 NOT NULL,
-    "difficulty" double precision DEFAULT 0 NOT NULL,
-    "elapsed_days" integer DEFAULT 0 NOT NULL,
-    "scheduled_days" integer DEFAULT 0 NOT NULL,
-    "reps" integer DEFAULT 0 NOT NULL,
-    "lapses" integer DEFAULT 0 NOT NULL,
-    "last_review" timestamp,
-    "created_at" timestamp DEFAULT now() NOT NULL,
-    "updated_at" timestamp DEFAULT now() NOT NULL
-  )`,
-  `CREATE INDEX IF NOT EXISTS "cards_deck_due_idx" ON "cards" ("deck_id", "due")`,
-  `CREATE INDEX IF NOT EXISTS "cards_deck_state_idx" ON "cards" ("deck_id", "state")`,
-  `CREATE TABLE IF NOT EXISTS "review_logs" (
-    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-    "card_id" uuid NOT NULL REFERENCES "cards"("id") ON DELETE CASCADE,
-    "deck_id" uuid NOT NULL REFERENCES "decks"("id") ON DELETE CASCADE,
-    "rating" smallint NOT NULL,
-    "duration_ms" integer DEFAULT 0 NOT NULL,
-    "reviewed_at" timestamp DEFAULT now() NOT NULL
-  )`,
-  `CREATE INDEX IF NOT EXISTS "review_logs_reviewed_at_idx" ON "review_logs" ("reviewed_at")`,
-];
-
-async function runStatement(statement: string) {
-  const dbUrl = process.env.DATABASE_URL?.trim();
-  if (dbUrl) {
-    const sqlClient = neon(dbUrl);
-    // Use query() with template-free execution via sqlClient.query if available, or tagged call
-    await sqlClient.query(statement);
-    return;
-  }
-  if (g.__recallPglite) {
-    await g.__recallPglite.exec(statement);
-  }
+export function isMongoConfigured(): boolean {
+  return Boolean(process.env.MONGODB_URI?.trim());
 }
 
-function getOrCreateDb(): AppDb {
-  const dbUrl = process.env.DATABASE_URL?.trim();
-  const desiredMode = dbUrl ? "neon" : "pglite";
-
-  if (g.__recallDb && g.__recallDbMode === desiredMode) {
-    return g.__recallDb;
+function getMongoUri(): string {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) {
+    throw new Error(
+      "MONGODB_URI is not configured. Add your MongoDB Atlas connection string to .env.local or Vercel Environment Variables."
+    );
   }
-
-  if (dbUrl) {
-    const client = neon(dbUrl);
-    const db = drizzleNeon(client, { schema });
-    g.__recallDb = db;
-    g.__recallDbMode = "neon";
-    return db;
-  }
-
-  const dataDir = path.join(process.cwd(), ".data", "pglite");
-  fs.mkdirSync(dataDir, { recursive: true });
-  const pg = g.__recallPglite ?? new PGlite(dataDir);
-  g.__recallPglite = pg;
-
-  const db = drizzlePglite(pg, { schema }) as unknown as AppDb;
-  g.__recallDb = db;
-  g.__recallDbMode = "pglite";
-  return db;
+  return uri;
 }
 
-async function seedIfEmpty(db: AppDb) {
-  const [{ value: deckCount }] = await db
-    .select({ value: count() })
-    .from(schema.decks);
+function getDbName(): string {
+  return process.env.MONGODB_DB?.trim() || "recall";
+}
 
-  if (Number(deckCount) > 0) {
-    return;
+function getOrCreateClient(): MongoClient {
+  const uri = getMongoUri();
+  if (g.__recallMongoClient && g.__recallMongoUri === uri) {
+    return g.__recallMongoClient;
   }
 
-  // Only seed once per local workspace to avoid recreating if user intentionally deletes all decks
-  const markerPath = path.join(process.cwd(), ".data", ".seeded");
-  if (!process.env.DATABASE_URL?.trim() && fs.existsSync(markerPath)) {
-    return;
-  }
+  // Serverless-optimized pool configuration for Vercel Functions + MongoDB Atlas M0 Free Tier:
+  // - maxPoolSize: 5 prevents exhausting Atlas M0's 500-connection limit across concurrent Lambda instances
+  // - minPoolSize: 0 avoids holding idle open connections when traffic is quiet
+  // - maxIdleTimeMS: 15000 releases idle connections quickly after serverless bursts
+  // - connectTimeoutMS / serverSelectionTimeoutMS: accommodate Atlas TLS/SRV handshake while failing fast if IP allowlist blocks
+  // - socketTimeoutMS: 30000 ensures stalled sockets are always closed cleanly
+  const client = new MongoClient(uri, {
+    maxPoolSize: 5,
+    minPoolSize: 0,
+    maxIdleTimeMS: 15_000,
+    connectTimeoutMS: 10_000,
+    socketTimeoutMS: 30_000,
+    serverSelectionTimeoutMS: 8_000,
+  });
 
-  const [createdDeck] = await db
-    .insert(schema.decks)
-    .values({
+  g.__recallMongoClient = client;
+  g.__recallMongoUri = uri;
+  g.__recallMongoReadyPromise = undefined;
+  return client;
+}
+
+async function ensureIndexesAndSeed(db: Db) {
+  const decks = db.collection<DeckDoc>("decks");
+  const cards = db.collection<CardDoc>("cards");
+  const reviewLogs = db.collection<ReviewLogDoc>("review_logs");
+  const meta = db.collection<MetaDoc>("meta");
+
+  await Promise.all([
+    cards.createIndex({ deckId: 1, due: 1 }),
+    cards.createIndex({ deckId: 1, state: 1 }),
+    reviewLogs.createIndex({ reviewedAt: -1 }),
+    reviewLogs.createIndex({ deckId: 1, reviewedAt: -1 }),
+    reviewLogs.createIndex({ cardId: 1 }),
+  ]);
+
+  const seededMarker = await meta.findOne({ _id: "seeded" });
+  if (seededMarker) return;
+
+  const existingDecks = await decks.countDocuments();
+  if (existingDecks === 0) {
+    const now = new Date();
+    const deckId = crypto.randomUUID();
+
+    await decks.insertOne({
+      _id: deckId,
       name: "Welcome to Recall",
       description:
-        "A quick tour of FSRS scheduling, keyboard shortcuts, Markdown, code, and LaTeX math.",
+        "A quick tour of FSRS scheduling, cloze recall, keyboard shortcuts, Markdown, code, and LaTeX math.",
       accent: "indigo",
       dailyNewLimit: 20,
-    })
-    .returning();
+      createdAt: now,
+      updatedAt: now,
+    });
 
-  if (createdDeck) {
-    await db.insert(schema.cards).values(
+    await cards.insertMany(
       STARTER_CARDS.map((card) => ({
-        deckId: createdDeck.id,
+        _id: crypto.randomUUID(),
+        deckId,
         front: card.front,
         back: card.back,
         tags: card.tags,
+        state: 0,
+        due: now,
+        stability: 0,
+        difficulty: 0,
+        elapsedDays: 0,
+        scheduledDays: 0,
+        reps: 0,
+        lapses: 0,
+        lastReview: null,
+        createdAt: now,
+        updatedAt: now,
       }))
     );
   }
 
-  if (!process.env.DATABASE_URL?.trim()) {
-    fs.mkdirSync(path.dirname(markerPath), { recursive: true });
-    fs.writeFileSync(markerPath, new Date().toISOString(), "utf8");
-  }
+  await meta.updateOne(
+    { _id: "seeded" },
+    { $setOnInsert: { _id: "seeded", seededAt: new Date() } },
+    { upsert: true }
+  );
 }
 
-export async function getDb(): Promise<AppDb> {
-  const db = getOrCreateDb();
+export interface RecallCollections {
+  db: Db;
+  decks: Collection<DeckDoc>;
+  cards: Collection<CardDoc>;
+  reviewLogs: Collection<ReviewLogDoc>;
+  meta: Collection<MetaDoc>;
+}
 
-  if (!g.__recallReadyPromise) {
-    g.__recallReadyPromise = (async () => {
-      if (!process.env.DATABASE_URL?.trim() && g.__recallPglite) {
-        await g.__recallPglite.waitReady;
-      }
-      for (const stmt of SCHEMA_STATEMENTS) {
-        await runStatement(stmt);
-      }
-      await seedIfEmpty(db);
+export async function getCollections(): Promise<RecallCollections> {
+  const client = getOrCreateClient();
+  const db = client.db(getDbName());
+
+  if (!g.__recallMongoReadyPromise) {
+    g.__recallMongoReadyPromise = (async () => {
+      await client.connect();
+      await ensureIndexesAndSeed(db);
     })().catch((err) => {
-      g.__recallReadyPromise = undefined;
+      g.__recallMongoReadyPromise = undefined;
       throw err;
     });
   }
 
-  await g.__recallReadyPromise;
-  return db;
-}
+  await g.__recallMongoReadyPromise;
 
-export function getDbMode(): "neon" | "pglite" {
-  return process.env.DATABASE_URL?.trim() ? "neon" : "pglite";
+  return {
+    db,
+    decks: db.collection<DeckDoc>("decks"),
+    cards: db.collection<CardDoc>("cards"),
+    reviewLogs: db.collection<ReviewLogDoc>("review_logs"),
+    meta: db.collection<MetaDoc>("meta"),
+  };
 }

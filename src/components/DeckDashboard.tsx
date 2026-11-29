@@ -126,7 +126,7 @@ export function DeckDashboard({
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ink-tertiary">
               <span>Spaced Repetition</span>
               <span>·</span>
-              <span>{stats.dbMode === "neon" ? "Cloud Synced" : "Local Postgres"}</span>
+              <span>MongoDB Atlas</span>
             </div>
             <h1 className="font-serif text-4xl tracking-tight sm:text-5xl">
               {totalDue > 0 ? (

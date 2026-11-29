@@ -1,4 +1,4 @@
-import type { CardRow } from "@/lib/db/schema";
+import type { CardDoc } from "@/lib/db/schema";
 import type { DeckAccent, Flashcard } from "@/lib/types";
 
 const VALID_ACCENTS = new Set<DeckAccent>([
@@ -16,23 +16,23 @@ export function normalizeAccent(value: string): DeckAccent {
     : "indigo";
 }
 
-export function serializeCard(row: CardRow): Flashcard {
+export function serializeCard(doc: CardDoc): Flashcard {
   return {
-    id: row.id,
-    deckId: row.deckId,
-    front: row.front,
-    back: row.back,
-    tags: row.tags ?? [],
-    state: row.state,
-    due: row.due.toISOString(),
-    stability: row.stability,
-    difficulty: row.difficulty,
-    elapsedDays: row.elapsedDays,
-    scheduledDays: row.scheduledDays,
-    reps: row.reps,
-    lapses: row.lapses,
-    lastReview: row.lastReview ? row.lastReview.toISOString() : null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
+    id: doc._id,
+    deckId: doc.deckId,
+    front: doc.front,
+    back: doc.back,
+    tags: doc.tags ?? [],
+    state: doc.state,
+    due: doc.due.toISOString(),
+    stability: doc.stability,
+    difficulty: doc.difficulty,
+    elapsedDays: doc.elapsedDays,
+    scheduledDays: doc.scheduledDays,
+    reps: doc.reps,
+    lapses: doc.lapses,
+    lastReview: doc.lastReview ? doc.lastReview.toISOString() : null,
+    createdAt: doc.createdAt.toISOString(),
+    updatedAt: doc.updatedAt.toISOString(),
   };
 }

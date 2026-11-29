@@ -1,8 +1,7 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { z } from "zod";
-import { getDb } from "@/lib/db";
-import { cards, decks, reviewLogs } from "@/lib/db/schema";
+import { getCollections } from "@/lib/db";
 import { scheduleReview } from "@/lib/fsrs";
 import { serializeCard } from "@/lib/serializers";
 import type { ReviewRating } from "@/lib/types";
@@ -34,8 +33,8 @@ export async function POST(
       );
     }
 
-    const db = await getDb();
-    const [existing] = await db.select().from(cards).where(eq(cards.id, id));
+    const { cards, decks, reviewLogs } = await getCollections();
+    const existing = await cards.findOne({ _id: id });
     if (!existing) {
       return NextResponse.json({ error: "Card not found" }, { status: 404 });
     }
@@ -47,27 +46,29 @@ export async function POST(
       now
     );
 
-    const [updated] = await db
-      .update(cards)
-      .set({
-        ...nextSchedule,
-        updatedAt: now,
-      })
-      .where(eq(cards.id, id))
-      .returning();
+    const updated = await cards.findOneAndUpdate(
+      { _id: id },
+      { $set: { ...nextSchedule, updatedAt: now } },
+      { returnDocument: "after" }
+    );
+
+    if (!updated) {
+      return NextResponse.json({ error: "Card not found" }, { status: 404 });
+    }
 
     await Promise.all([
-      db.insert(reviewLogs).values({
-        cardId: existing.id,
+      reviewLogs.insertOne({
+        _id: crypto.randomUUID(),
+        cardId: existing._id,
         deckId: existing.deckId,
         rating: parsed.data.rating,
         durationMs: parsed.data.durationMs,
         reviewedAt: now,
       }),
-      db
-        .update(decks)
-        .set({ updatedAt: now })
-        .where(eq(decks.id, existing.deckId)),
+      decks.updateOne(
+        { _id: existing.deckId },
+        { $set: { updatedAt: now } }
+      ),
     ]);
 
     return NextResponse.json({ card: serializeCard(updated) });

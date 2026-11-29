@@ -1,8 +1,7 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getDb } from "@/lib/db";
-import { cards, decks } from "@/lib/db/schema";
+import { getCollections } from "@/lib/db";
+import type { CardDoc } from "@/lib/db/schema";
 import { serializeCard } from "@/lib/serializers";
 
 const UUID_REGEX =
@@ -35,9 +34,7 @@ export async function PATCH(
     }
 
     const now = new Date();
-    const updates: Partial<typeof cards.$inferInsert> = {
-      updatedAt: now,
-    };
+    const updates: Partial<CardDoc> = { updatedAt: now };
     if (parsed.data.front !== undefined) updates.front = parsed.data.front;
     if (parsed.data.back !== undefined) updates.back = parsed.data.back;
     if (parsed.data.tags !== undefined) {
@@ -58,21 +55,21 @@ export async function PATCH(
       updates.lastReview = null;
     }
 
-    const db = await getDb();
-    const [updated] = await db
-      .update(cards)
-      .set(updates)
-      .where(eq(cards.id, id))
-      .returning();
+    const { cards, decks } = await getCollections();
+    const updated = await cards.findOneAndUpdate(
+      { _id: id },
+      { $set: updates },
+      { returnDocument: "after" }
+    );
 
     if (!updated) {
       return NextResponse.json({ error: "Card not found" }, { status: 404 });
     }
 
-    await db
-      .update(decks)
-      .set({ updatedAt: now })
-      .where(eq(decks.id, updated.deckId));
+    await decks.updateOne(
+      { _id: updated.deckId },
+      { $set: { updatedAt: now } }
+    );
 
     return NextResponse.json({ card: serializeCard(updated) });
   } catch (err) {
@@ -94,22 +91,21 @@ export async function DELETE(
   }
 
   try {
-    const db = await getDb();
-    const [deleted] = await db
-      .delete(cards)
-      .where(eq(cards.id, id))
-      .returning({ id: cards.id, deckId: cards.deckId });
-
+    const { cards, decks, reviewLogs } = await getCollections();
+    const deleted = await cards.findOneAndDelete({ _id: id });
     if (!deleted) {
       return NextResponse.json({ error: "Card not found" }, { status: 404 });
     }
 
-    await db
-      .update(decks)
-      .set({ updatedAt: new Date() })
-      .where(eq(decks.id, deleted.deckId));
+    await Promise.all([
+      reviewLogs.deleteMany({ cardId: id }),
+      decks.updateOne(
+        { _id: deleted.deckId },
+        { $set: { updatedAt: new Date() } }
+      ),
+    ]);
 
-    return NextResponse.json({ deletedId: deleted.id });
+    return NextResponse.json({ deletedId: deleted._id });
   } catch (err) {
     console.error("DELETE /api/cards/[id] error:", err);
     return NextResponse.json(

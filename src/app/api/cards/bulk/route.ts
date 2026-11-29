@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { z } from "zod";
-import { getDb } from "@/lib/db";
-import { cards, decks } from "@/lib/db/schema";
+import { getCollections } from "@/lib/db";
+import type { CardDoc } from "@/lib/db/schema";
 import { normalizeAccent, serializeCard } from "@/lib/serializers";
 
 const BulkCardsSchema = z.object({
@@ -42,7 +42,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = await getDb();
+    const { decks, cards } = await getCollections();
+    const now = new Date();
     let targetDeckId = parsed.data.deckId;
 
     if (!targetDeckId) {
@@ -52,42 +53,40 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      const [createdDeck] = await db
-        .insert(decks)
-        .values({
-          name: parsed.data.newDeck.name,
-          description: parsed.data.newDeck.description,
-          accent: normalizeAccent(parsed.data.newDeck.accent),
-        })
-        .returning();
-      targetDeckId = createdDeck.id;
+      targetDeckId = crypto.randomUUID();
+      await decks.insertOne({
+        _id: targetDeckId,
+        name: parsed.data.newDeck.name,
+        description: parsed.data.newDeck.description,
+        accent: normalizeAccent(parsed.data.newDeck.accent),
+        dailyNewLimit: 20,
+        createdAt: now,
+        updatedAt: now,
+      });
     } else {
-      const [existingDeck] = await db
-        .select({ id: decks.id })
-        .from(decks)
-        .where(eq(decks.id, targetDeckId));
+      const existingDeck = await decks.findOne(
+        { _id: targetDeckId },
+        { projection: { _id: 1 } }
+      );
       if (!existingDeck) {
-        return NextResponse.json({ error: "Target deck not found" }, { status: 404 });
+        return NextResponse.json(
+          { error: "Target deck not found" },
+          { status: 404 }
+        );
       }
     }
 
     const existingFronts = new Set<string>();
     if (parsed.data.skipDuplicates) {
-      const existing = await db
-        .select({ front: cards.front })
-        .from(cards)
-        .where(eq(cards.deckId, targetDeckId));
+      const existing = await cards
+        .find({ deckId: targetDeckId }, { projection: { front: 1 } })
+        .toArray();
       for (const row of existing) {
         existingFronts.add(normalizeFrontKey(row.front));
       }
     }
 
-    const toInsert: Array<{
-      deckId: string;
-      front: string;
-      back: string;
-      tags: string[];
-    }> = [];
+    const toInsert: CardDoc[] = [];
     let skippedDuplicates = 0;
 
     for (const item of parsed.data.cards) {
@@ -100,29 +99,43 @@ export async function POST(request: Request) {
         existingFronts.add(key);
       }
       toInsert.push({
+        _id: crypto.randomUUID(),
         deckId: targetDeckId,
         front: item.front,
         back: item.back,
-        tags: item.tags.map((t) => t.toLowerCase()).filter(Boolean).slice(0, 12),
+        tags: item.tags
+          .map((t) => t.toLowerCase())
+          .filter(Boolean)
+          .slice(0, 12),
+        state: 0,
+        due: now,
+        stability: 0,
+        difficulty: 0,
+        elapsedDays: 0,
+        scheduledDays: 0,
+        reps: 0,
+        lapses: 0,
+        lastReview: null,
+        createdAt: now,
+        updatedAt: now,
       });
     }
 
-    const inserted =
-      toInsert.length > 0
-        ? await db.insert(cards).values(toInsert).returning()
-        : [];
+    if (toInsert.length > 0) {
+      await cards.insertMany(toInsert);
+    }
 
-    await db
-      .update(decks)
-      .set({ updatedAt: new Date() })
-      .where(eq(decks.id, targetDeckId));
+    await decks.updateOne(
+      { _id: targetDeckId },
+      { $set: { updatedAt: now } }
+    );
 
     return NextResponse.json(
       {
         deckId: targetDeckId,
-        insertedCount: inserted.length,
+        insertedCount: toInsert.length,
         skippedDuplicates,
-        cards: inserted.map(serializeCard),
+        cards: toInsert.map(serializeCard),
       },
       { status: 201 }
     );
