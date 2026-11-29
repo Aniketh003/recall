@@ -1,6 +1,7 @@
 {
-  "name": "anki-modern",
+  "name": "recall",
   "version": "0.1.0",
+  "description": "Minimal, keyboard-first spaced-repetition flashcards with FSRS, MongoDB Atlas, diagram zoom, inline cloze, and Gemini AI.",
   "private": true,
   "scripts": {
     "dev": "next dev",
