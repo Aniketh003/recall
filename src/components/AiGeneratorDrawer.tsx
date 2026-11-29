@@ -241,7 +241,10 @@ function AiGeneratorDrawerInner({
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <div
+          data-lenis-prevent
+          className="flex-1 space-y-5 overflow-y-auto px-6 py-5"
+        >
           {/* Input Mode */}
           <div className="inline-flex rounded-xl border border-border bg-bg p-1">
             {(
@@ -394,8 +397,29 @@ function AiGeneratorDrawerInner({
             </p>
           )}
 
+          {/* Generating Skeleton Previews */}
+          {generating && (
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="skeleton h-3 w-36 rounded" />
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="space-y-2.5 rounded-xl border border-border bg-bg p-3.5"
+                >
+                  <div className="skeleton h-3 w-20 rounded" />
+                  <div className="skeleton h-4 w-5/6 rounded" />
+                  <div className="border-t border-border pt-2 space-y-2">
+                    <div className="skeleton h-3 w-16 rounded" />
+                    <div className="skeleton h-4 w-full rounded" />
+                    <div className="skeleton h-4 w-2/3 rounded" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Generated Drafts Preview */}
-          {drafts.length > 0 && (
+          {!generating && drafts.length > 0 && (
             <div className="space-y-4 border-t border-border pt-4">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs text-ink-secondary">
@@ -615,8 +639,9 @@ function AiGeneratorDrawerInner({
               type="button"
               disabled={saving || selectedCount === 0}
               onClick={handleSaveSelected}
-              className="rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
             >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {saving
                 ? "Saving..."
                 : `Add ${selectedCount} Card${selectedCount === 1 ? "" : "s"} to Deck`}

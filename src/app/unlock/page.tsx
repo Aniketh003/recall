@@ -1,8 +1,9 @@
 "use client";
 
-import { Lock } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { emitNavStart } from "@/lib/nav-events";
 
 function UnlockForm() {
   const router = useRouter();
@@ -27,13 +28,14 @@ function UnlockForm() {
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         setError(data.error ?? "Incorrect passcode.");
+        setSubmitting(false);
         return;
       }
+      emitNavStart();
       router.push(nextPath.startsWith("/") ? nextPath : "/");
       router.refresh();
     } catch {
       setError("Network error while unlocking.");
-    } finally {
       setSubmitting(false);
     }
   }
@@ -72,8 +74,9 @@ function UnlockForm() {
           <button
             type="submit"
             disabled={submitting || !passcode}
-            className="w-full rounded-xl bg-accent py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
+            {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {submitting ? "Unlocking..." : "Unlock Recall"}
           </button>
         </form>

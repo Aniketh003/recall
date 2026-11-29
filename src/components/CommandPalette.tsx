@@ -15,6 +15,7 @@ import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ACCENT_META } from "@/lib/accents";
+import { emitNavStart } from "@/lib/nav-events";
 import type { DeckSummary } from "@/lib/types";
 import { clsx } from "clsx";
 
@@ -79,7 +80,10 @@ function CommandPaletteInner({
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2">
+        <div
+          data-lenis-prevent
+          className="max-h-80 overflow-y-auto p-2"
+        >
           <div className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
             Actions
           </div>
@@ -160,6 +164,7 @@ function CommandPaletteInner({
                     <button
                       type="button"
                       onClick={() => {
+                        emitNavStart();
                         onClose();
                         router.push(`/decks/${deck.id}`);
                       }}
@@ -179,6 +184,7 @@ function CommandPaletteInner({
                       <button
                         type="button"
                         onClick={() => {
+                          emitNavStart();
                           onClose();
                           router.push(`/decks/${deck.id}/study`);
                         }}
@@ -190,6 +196,7 @@ function CommandPaletteInner({
                       <button
                         type="button"
                         onClick={() => {
+                          emitNavStart();
                           onClose();
                           router.push(`/decks/${deck.id}`);
                         }}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, ImagePlus, Plus } from "lucide-react";
+import { Eye, EyeOff, ImagePlus, Loader2, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { CardRenderer } from "@/components/CardRenderer";
 import { compressImageToDataUrl } from "@/lib/image-compress";
@@ -232,7 +232,11 @@ export function QuickAddBar({ deckId, onCardAdded }: QuickAddBarProps) {
           onClick={handleAdd}
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
         >
-          <Plus className="h-3.5 w-3.5" />
+          {saving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Plus className="h-3.5 w-3.5" />
+          )}
           <span>{saving ? "Adding..." : "Add Card"}</span>
           <kbd className="hidden rounded border border-white/25 bg-white/15 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
             ⌘↵

@@ -2,6 +2,7 @@
 
 import {
   Flame,
+  Loader2,
   Lock,
   Moon,
   Search,
@@ -13,7 +14,8 @@ import {
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { emitNavStart } from "@/lib/nav-events";
 
 const emptySubscribe = () => () => {};
 
@@ -38,6 +40,7 @@ export function Navbar({
 }: NavbarProps) {
   const { resolvedTheme, setTheme } = useTheme();
   const router = useRouter();
+  const [locking, setLocking] = useState(false);
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -45,9 +48,15 @@ export function Navbar({
   );
 
   async function handleLock() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/unlock");
-    router.refresh();
+    setLocking(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      emitNavStart();
+      router.push("/unlock");
+      router.refresh();
+    } finally {
+      setLocking(false);
+    }
   }
 
   return (
@@ -157,12 +166,17 @@ export function Navbar({
           {authEnabled && (
             <button
               type="button"
+              disabled={locking}
               onClick={handleLock}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-ink-secondary transition-colors hover:border-border-strong hover:text-ink disabled:opacity-50 sm:h-8 sm:w-8"
               title="Lock session"
               aria-label="Lock session"
             >
-              <Lock className="h-3.5 w-3.5" />
+              {locking ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Lock className="h-3.5 w-3.5" />
+              )}
             </button>
           )}
         </div>

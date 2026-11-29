@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Layers,
+  Loader2,
   Pencil,
   RotateCcw,
   Shuffle,
@@ -17,6 +18,7 @@ import type { CardTextSize } from "@/components/CardRenderer";
 import { FlipCard } from "@/components/FlipCard";
 import { ACCENT_META } from "@/lib/accents";
 import { previewIntervals } from "@/lib/fsrs";
+import { emitNavStart } from "@/lib/nav-events";
 import { shuffleArray } from "@/lib/shuffle";
 import type { DeckAccent, DeckSummary, Flashcard, ReviewRating } from "@/lib/types";
 import { clsx } from "clsx";
@@ -90,6 +92,7 @@ export function StudySession({
   const [reviewedCount, setReviewedCount] = useState(0);
   const [passedCount, setPassedCount] = useState(0);
   const [editingCard, setEditingCard] = useState<Flashcard | null>(null);
+  const [syncingCount, setSyncingCount] = useState(0);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [sessionStartMs, setSessionStartMs] = useState(() => Date.now());
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -132,6 +135,7 @@ export function StudySession({
 
   const syncReview = useCallback(
     async (cardId: string, rating: ReviewRating, durationMs: number) => {
+      setSyncingCount((c) => c + 1);
       try {
         const res = await fetch(`/api/cards/${cardId}/review`, {
           method: "POST",
@@ -145,6 +149,8 @@ export function StudySession({
         }
       } catch {
         setSyncError("Offline or network error while syncing review.");
+      } finally {
+        setSyncingCount((c) => Math.max(0, c - 1));
       }
     },
     []
@@ -228,6 +234,7 @@ export function StudySession({
 
       if (e.key === "Escape") {
         e.preventDefault();
+        emitNavStart();
         router.push(backHref);
         return;
       }
@@ -323,6 +330,16 @@ export function StudySession({
                 : "FSRS Review"}
           </span>
 
+          {syncingCount > 0 && (
+            <span
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[10px] text-accent"
+              title="Saving review"
+            >
+              <Loader2 className="h-3 w-3 animate-spin" />
+              <span className="hidden sm:inline">Syncing</span>
+            </span>
+          )}
+
           {currentCard && (
             <span className="whitespace-nowrap rounded-lg border border-border bg-surface px-2 py-1 font-mono text-[11px] text-ink-secondary tabular-nums">
               {queue.length} left
@@ -381,15 +398,17 @@ export function StudySession({
       {/* Center Stage */}
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-3 py-2 sm:px-6 sm:py-4">
         {currentCard ? (
-          <FlipCard
-            front={currentCard.front}
-            back={currentCard.back}
-            tags={currentCard.tags}
-            flipped={flipped}
-            textSize={textSize}
-            sourceDeck={isMultiDeck ? deckMap[currentCard.deckId] : undefined}
-            onFlip={() => setFlipped((v) => !v)}
-          />
+          <div key={currentCard.id} className="animate-card-enter w-full">
+            <FlipCard
+              front={currentCard.front}
+              back={currentCard.back}
+              tags={currentCard.tags}
+              flipped={flipped}
+              textSize={textSize}
+              sourceDeck={isMultiDeck ? deckMap[currentCard.deckId] : undefined}
+              onFlip={() => setFlipped((v) => !v)}
+            />
+          </div>
         ) : (
           <div className="w-full max-w-lg rounded-3xl border border-border bg-surface p-7 text-center shadow-xl sm:p-10">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">

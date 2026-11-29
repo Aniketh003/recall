@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { useState } from "react";
 import { ACCENT_LIST, ACCENT_META } from "@/lib/accents";
 import type { DeckAccent, DeckSummary } from "@/lib/types";
@@ -213,8 +213,9 @@ function DeckModalInner({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {saving
                 ? "Saving..."
                 : initialDeck

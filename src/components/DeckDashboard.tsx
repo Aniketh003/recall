@@ -5,6 +5,7 @@ import {
   BookOpen,
   Flame,
   FolderOpen,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -23,7 +24,9 @@ import { DeckModal } from "@/components/DeckModal";
 import { ImportModal } from "@/components/ImportModal";
 import { MixDecksModal } from "@/components/MixDecksModal";
 import { Navbar } from "@/components/Navbar";
+import { useToast } from "@/components/ToastProvider";
 import { ACCENT_META } from "@/lib/accents";
+import { emitNavStart } from "@/lib/nav-events";
 import type { DeckSummary, StatsSummary } from "@/lib/types";
 import { clsx } from "clsx";
 
@@ -39,9 +42,12 @@ export function DeckDashboard({
   authEnabled,
 }: DeckDashboardProps) {
   const router = useRouter();
+  const { toast } = useToast();
   const [decks, setDecks] = useState<DeckSummary[]>(initialDecks);
   const [stats, setStats] = useState<StatsSummary>(initialStats);
   const [search, setSearch] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [deletingDeckId, setDeletingDeckId] = useState<string | null>(null);
 
   const [deckModalOpen, setDeckModalOpen] = useState(false);
   const [editingDeck, setEditingDeck] = useState<DeckSummary | null>(null);
@@ -66,17 +72,22 @@ export function DeckDashboard({
   }, []);
 
   async function refreshAll() {
-    const [decksRes, statsRes] = await Promise.all([
-      fetch("/api/decks"),
-      fetch("/api/stats"),
-    ]);
-    if (decksRes.ok) {
-      const d = (await decksRes.json()) as { decks: DeckSummary[] };
-      setDecks(d.decks);
-    }
-    if (statsRes.ok) {
-      const s = (await statsRes.json()) as StatsSummary;
-      setStats(s);
+    setRefreshing(true);
+    try {
+      const [decksRes, statsRes] = await Promise.all([
+        fetch("/api/decks"),
+        fetch("/api/stats"),
+      ]);
+      if (decksRes.ok) {
+        const d = (await decksRes.json()) as { decks: DeckSummary[] };
+        setDecks(d.decks);
+      }
+      if (statsRes.ok) {
+        const s = (await statsRes.json()) as StatsSummary;
+        setStats(s);
+      }
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -85,10 +96,20 @@ export function DeckDashboard({
     if (!window.confirm(`Delete "${deck.name}" and all ${deck.totalCards} cards?`)) {
       return;
     }
-    const res = await fetch(`/api/decks/${deck.id}`, { method: "DELETE" });
-    if (res.ok) {
-      setDecks((prev) => prev.filter((d) => d.id !== deck.id));
-      void refreshAll();
+    setDeletingDeckId(deck.id);
+    try {
+      const res = await fetch(`/api/decks/${deck.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setDecks((prev) => prev.filter((d) => d.id !== deck.id));
+        toast(`Deleted "${deck.name}"`, "success");
+        void refreshAll();
+      } else {
+        toast("Failed to delete deck", "error");
+      }
+    } catch {
+      toast("Network error while deleting deck", "error");
+    } finally {
+      setDeletingDeckId(null);
     }
   }
 
@@ -127,6 +148,12 @@ export function DeckDashboard({
               <span>Spaced Repetition</span>
               <span>·</span>
               <span>MongoDB Atlas</span>
+              {refreshing && (
+                <span className="inline-flex items-center gap-1 text-accent">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Syncing
+                </span>
+              )}
             </div>
             <h1 className="font-serif text-4xl tracking-tight sm:text-5xl">
               {totalDue > 0 ? (
@@ -288,7 +315,10 @@ export function DeckDashboard({
               return (
                 <article
                   key={deck.id}
-                  className="group relative flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 transition-colors hover:border-border-strong"
+                  className={clsx(
+                    "group relative flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 transition-all hover:border-border-strong",
+                    deletingDeckId === deck.id && "pointer-events-none opacity-55"
+                  )}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2.5">
@@ -321,6 +351,7 @@ export function DeckDashboard({
                         )}
                         <button
                           type="button"
+                          disabled={deletingDeckId === deck.id}
                           onClick={() =>
                             setMenuDeckId((cur) =>
                               cur === deck.id ? null : deck.id
@@ -329,7 +360,11 @@ export function DeckDashboard({
                           className="shrink-0 rounded-lg p-1 text-ink-tertiary transition-colors hover:bg-surface-hover hover:text-ink"
                           aria-label="Deck options"
                         >
-                          <MoreHorizontal className="h-4 w-4" />
+                          {deletingDeckId === deck.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                          ) : (
+                            <MoreHorizontal className="h-4 w-4" />
+                          )}
                         </button>
 
                         {menuDeckId === deck.id && (
@@ -435,7 +470,13 @@ export function DeckDashboard({
         open={deckModalOpen}
         initialDeck={editingDeck}
         onClose={() => setDeckModalOpen(false)}
-        onSaved={() => {
+        onSaved={(savedDeck) => {
+          toast(
+            editingDeck
+              ? `Updated "${savedDeck.name}"`
+              : `Created "${savedDeck.name}"`,
+            "success"
+          );
           void refreshAll();
         }}
       />
@@ -444,8 +485,13 @@ export function DeckDashboard({
         open={importOpen}
         decks={decks}
         onClose={() => setImportOpen(false)}
-        onImported={(deckId) => {
+        onImported={(deckId, insertedCount) => {
+          toast(
+            `Imported ${insertedCount} card${insertedCount === 1 ? "" : "s"}`,
+            "success"
+          );
           void refreshAll();
+          emitNavStart();
           router.push(`/decks/${deckId}`);
         }}
       />
@@ -454,8 +500,13 @@ export function DeckDashboard({
         open={aiOpen}
         decks={decks}
         onClose={() => setAiOpen(false)}
-        onSaved={(deckId) => {
+        onSaved={(deckId, insertedCount) => {
+          toast(
+            `Added ${insertedCount} AI card${insertedCount === 1 ? "" : "s"}`,
+            "success"
+          );
           void refreshAll();
+          emitNavStart();
           router.push(`/decks/${deckId}`);
         }}
       />

@@ -117,7 +117,10 @@ export function FlipCard({
             )}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3 sm:py-4">
+          <div
+            data-lenis-prevent
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3 sm:py-4"
+          >
             <div className="flex min-h-full flex-col justify-center">
               <div className="mx-auto w-full max-w-xl text-center">
                 <CardRenderer
@@ -167,7 +170,10 @@ export function FlipCard({
             </span>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3 sm:py-4">
+          <div
+            data-lenis-prevent
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3 sm:py-4"
+          >
             <div className="flex min-h-full flex-col justify-center">
               <div className="mx-auto w-full max-w-xl">
                 <CardRenderer

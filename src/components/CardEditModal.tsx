@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, ImagePlus, RotateCcw, X } from "lucide-react";
+import { Eye, EyeOff, ImagePlus, Loader2, RotateCcw, X } from "lucide-react";
 import { useState } from "react";
 import { CardRenderer } from "@/components/CardRenderer";
 import { compressImageToDataUrl } from "@/lib/image-compress";
@@ -155,7 +155,10 @@ function CardEditModalInner({
           </div>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+        <div
+          data-lenis-prevent
+          className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6"
+        >
           {preview ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-border bg-bg p-4">
@@ -279,8 +282,9 @@ function CardEditModalInner({
               type="button"
               disabled={saving}
               onClick={() => void submitUpdate(false)}
-              className="flex-1 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 sm:flex-none"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 sm:flex-none"
             >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {saving ? "Saving..." : "Save Changes"}
             </button>
           </div>

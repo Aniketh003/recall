@@ -5,6 +5,7 @@ import {
   BookOpen,
   Download,
   Layers,
+  Loader2,
   Pencil,
   Search,
   Settings2,
@@ -21,6 +22,7 @@ import { DeckModal } from "@/components/DeckModal";
 import { ImportModal } from "@/components/ImportModal";
 import { Navbar } from "@/components/Navbar";
 import { QuickAddBar } from "@/components/QuickAddBar";
+import { useToast } from "@/components/ToastProvider";
 import { ACCENT_META } from "@/lib/accents";
 import { getCardStateLabel } from "@/lib/fsrs";
 import {
@@ -46,10 +48,13 @@ export function DeckDetailView({
   allDecks,
   authEnabled,
 }: DeckDetailViewProps) {
+  const { toast } = useToast();
   const [deck, setDeck] = useState<DeckSummary>(initialDeck);
   const [cards, setCards] = useState<Flashcard[]>(initialCards);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<CardFilter>("all");
+  const [refreshing, setRefreshing] = useState(false);
+  const [deletingCardId, setDeletingCardId] = useState<string | null>(null);
 
   const [editingCard, setEditingCard] = useState<Flashcard | null>(null);
   const [deckModalOpen, setDeckModalOpen] = useState(false);
@@ -61,22 +66,37 @@ export function DeckDetailView({
   const accent = ACCENT_META[deck.accent];
 
   const refreshDeck = useCallback(async () => {
-    const res = await fetch(`/api/decks/${deck.id}`);
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      deck: DeckSummary;
-      cards: Flashcard[];
-    };
-    setDeck(data.deck);
-    setCards(data.cards);
-    setNowMs(Date.now());
+    setRefreshing(true);
+    try {
+      const res = await fetch(`/api/decks/${deck.id}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        deck: DeckSummary;
+        cards: Flashcard[];
+      };
+      setDeck(data.deck);
+      setCards(data.cards);
+      setNowMs(Date.now());
+    } finally {
+      setRefreshing(false);
+    }
   }, [deck.id]);
 
   async function handleDeleteCard(cardId: string) {
-    const res = await fetch(`/api/cards/${cardId}`, { method: "DELETE" });
-    if (res.ok) {
-      setCards((prev) => prev.filter((c) => c.id !== cardId));
-      void refreshDeck();
+    setDeletingCardId(cardId);
+    try {
+      const res = await fetch(`/api/cards/${cardId}`, { method: "DELETE" });
+      if (res.ok) {
+        setCards((prev) => prev.filter((c) => c.id !== cardId));
+        toast("Card deleted", "success");
+        void refreshDeck();
+      } else {
+        toast("Failed to delete card", "error");
+      }
+    } catch {
+      toast("Network error while deleting card", "error");
+    } finally {
+      setDeletingCardId(null);
     }
   }
 
@@ -89,6 +109,7 @@ export function DeckDetailView({
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+    toast(`Exported ${filename}`, "success");
   }
 
   const filteredCards = useMemo(() => {
@@ -150,6 +171,12 @@ export function DeckDetailView({
               <span className="whitespace-nowrap rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-xs text-ink-secondary tabular-nums">
                 {cards.length} cards
               </span>
+              {refreshing && (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-accent">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Syncing
+                </span>
+              )}
             </div>
 
             {deck.description && (
@@ -273,6 +300,7 @@ export function DeckDetailView({
           deckId={deck.id}
           onCardAdded={(card) => {
             setCards((prev) => [card, ...prev]);
+            toast("Card added", "success");
             void refreshDeck();
           }}
         />
@@ -345,7 +373,10 @@ export function DeckDetailView({
               return (
                 <div
                   key={card.id}
-                  className="group grid grid-cols-1 gap-4 p-4 transition-colors hover:bg-surface-elevated/40 md:grid-cols-[1fr_1fr_auto]"
+                  className={clsx(
+                    "group grid grid-cols-1 gap-4 p-4 transition-all hover:bg-surface-elevated/40 md:grid-cols-[1fr_1fr_auto]",
+                    deletingCardId === card.id && "pointer-events-none opacity-50"
+                  )}
                 >
                   <div className="min-w-0">
                     <span className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-ink-tertiary">
@@ -392,11 +423,16 @@ export function DeckDetailView({
                       </button>
                       <button
                         type="button"
+                        disabled={deletingCardId === card.id}
                         onClick={() => void handleDeleteCard(card.id)}
-                        className="rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+                        className="rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-400 disabled:opacity-50"
                         aria-label="Delete card"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        {deletingCardId === card.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
                       </button>
                     </div>
                   </div>
@@ -414,6 +450,7 @@ export function DeckDetailView({
           setCards((prev) =>
             prev.map((c) => (c.id === updated.id ? updated : c))
           );
+          toast("Card updated", "success");
           void refreshDeck();
         }}
       />
@@ -422,7 +459,10 @@ export function DeckDetailView({
         open={deckModalOpen}
         initialDeck={deck}
         onClose={() => setDeckModalOpen(false)}
-        onSaved={(updated) => setDeck(updated)}
+        onSaved={(updated) => {
+          setDeck(updated);
+          toast("Deck updated", "success");
+        }}
       />
 
       <ImportModal
@@ -430,7 +470,11 @@ export function DeckDetailView({
         decks={allDecks}
         defaultDeckId={deck.id}
         onClose={() => setImportOpen(false)}
-        onImported={() => {
+        onImported={(_deckId, insertedCount) => {
+          toast(
+            `Imported ${insertedCount} card${insertedCount === 1 ? "" : "s"}`,
+            "success"
+          );
           void refreshDeck();
         }}
       />
@@ -440,7 +484,11 @@ export function DeckDetailView({
         decks={allDecks}
         defaultDeckId={deck.id}
         onClose={() => setAiOpen(false)}
-        onSaved={() => {
+        onSaved={(_deckId, insertedCount) => {
+          toast(
+            `Added ${insertedCount} AI card${insertedCount === 1 ? "" : "s"}`,
+            "success"
+          );
           void refreshDeck();
         }}
       />

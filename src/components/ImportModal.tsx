@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   FileText,
+  Loader2,
   Plus,
   Upload,
   X,
@@ -169,7 +170,10 @@ function ImportModalInner({
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <div
+          data-lenis-prevent
+          className="flex-1 space-y-5 overflow-y-auto px-6 py-5"
+        >
           {/* Source mode tabs */}
           <div className="flex items-center justify-between gap-3">
             <div className="inline-flex rounded-xl border border-border bg-bg p-1">
@@ -423,8 +427,9 @@ function ImportModalInner({
             type="button"
             disabled={importing || parsed.cards.length === 0}
             onClick={handleImport}
-            className="rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >
+            {importing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {importing
               ? "Importing..."
               : `Import ${parsed.cards.length} Card${parsed.cards.length === 1 ? "" : "s"}`}

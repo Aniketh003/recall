@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Serif, Inter, JetBrains_Mono } from "next/font/google";
+import { SmoothScrollProvider } from "@/components/SmoothScrollProvider";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { ToastProvider } from "@/components/ToastProvider";
+import { TopProgressBar } from "@/components/TopProgressBar";
 import "./globals.css";
 
 const inter = Inter({
@@ -56,7 +59,14 @@ export default function RootLayout({
       className={`${inter.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable} h-full`}
     >
       <body className="min-h-full bg-bg text-ink antialiased">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <SmoothScrollProvider>
+              <TopProgressBar />
+              {children}
+            </SmoothScrollProvider>
+          </ToastProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

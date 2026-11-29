@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, Shuffle, X } from "lucide-react";
+import { Check, Loader2, Shuffle, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ACCENT_META } from "@/lib/accents";
+import { emitNavStart } from "@/lib/nav-events";
 import type { DeckSummary } from "@/lib/types";
 import { clsx } from "clsx";
 
@@ -35,6 +36,7 @@ function MixDecksModalInner({
   const [mode, setMode] = useState<"cram" | "study">("cram");
   const [shuffle, setShuffle] = useState(true);
   const [limit, setLimit] = useState<string>("all");
+  const [starting, setStarting] = useState(false);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -63,6 +65,7 @@ function MixDecksModalInner({
 
   function handleStart() {
     if (selectedIds.length === 0 || readyStats.effective === 0) return;
+    setStarting(true);
     const params = new URLSearchParams({
       decks: selectedIds.join(","),
       mode,
@@ -71,6 +74,7 @@ function MixDecksModalInner({
     if (limit !== "all") {
       params.set("limit", limit);
     }
+    emitNavStart();
     onClose();
     router.push(`/study?${params.toString()}`);
   }
@@ -108,7 +112,10 @@ function MixDecksModalInner({
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <div
+          data-lenis-prevent
+          className="flex-1 space-y-5 overflow-y-auto px-6 py-5"
+        >
           {/* Deck Selector */}
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -288,12 +295,18 @@ function MixDecksModalInner({
             </button>
             <button
               type="button"
-              disabled={selectedIds.length === 0 || readyStats.effective === 0}
+              disabled={
+                starting || selectedIds.length === 0 || readyStats.effective === 0
+              }
               onClick={handleStart}
               className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40 sm:flex-none sm:py-2"
             >
-              <Shuffle className="h-3.5 w-3.5" />
-              Start Mixed Session
+              {starting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Shuffle className="h-3.5 w-3.5" />
+              )}
+              {starting ? "Starting..." : "Start Mixed Session"}
             </button>
           </div>
         </div>
